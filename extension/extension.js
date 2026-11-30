@@ -123,7 +123,7 @@ async function promptForSettings(context) {
   }
   const names = missing.map((setting) => `${setting.section}.${setting.name}`).join(', ');
   const choice = await vscode.window.showInformationMessage(
-    `VS Code Tabs needs these settings changed: ${names}.`,
+    `Window Tabs needs these settings changed: ${names}.`,
     'Apply',
     "Don't Ask Again",
   );

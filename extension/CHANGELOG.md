@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to the VS Code Tabs extension are documented here. The
+All notable changes to the Window Tabs extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 

@@ -1,4 +1,4 @@
-<h1 align="center">VS Code Tabs</h1>
+<h1 align="center">Window Tabs</h1>
 
 <p align="center">
   Group VS Code windows into tabs in the title bar on Windows.
@@ -9,7 +9,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
 </p>
 
-VS Code Tabs groups open VS Code windows into tabs in the title bar, keeping one window visible per group while parking the rest off-screen and off the taskbar.
+Window Tabs groups open VS Code windows into tabs in the title bar, keeping one window visible per group while parking the rest off-screen and off the taskbar.
 The extension prepares the title bar and starts a bundled helper (`vscode-tabs.exe`) that tracks the windows and draws the tab strip.
 It runs on Windows x64 only.
 
@@ -42,7 +42,7 @@ It runs on Windows x64 only.
 
    ![Dragging the billing-api tab out into its own window and back into the first window's tab bar](https://raw.githubusercontent.com/kevinboss/vscode-tabs/main/docs/media/drag.gif)
 6. **Stop the helper from the system tray.**
-   While the helper is running, a VS Code Tabs icon sits in the Windows system tray.
+   While the helper is running, a Window Tabs icon sits in the Windows system tray.
    Right-click the icon and select "Exit" to stop the helper and restore all grouped windows to the desktop and taskbar.
 
 ## Colour themes

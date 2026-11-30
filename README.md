@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="extension/icon.png" width="120" alt="VS Code Tabs logo">
+  <img src="extension/icon.png" width="120" alt="Window Tabs logo">
 </p>
 
-<h1 align="center">VS Code Tabs</h1>
+<h1 align="center">Window Tabs</h1>
 
 <p align="center">
   Group VS Code windows into tabs in the title bar on Windows.
@@ -19,7 +19,7 @@
 > This project is developed largely by AI agents, directed by a human who sets the goals and makes the decisions.
 > The code is tested and its results are checked, but not every line is reviewed by a human.
 
-VS Code Tabs groups open VS Code windows into tabs in the title bar on Windows
+Window Tabs groups open VS Code windows into tabs in the title bar on Windows
 x64, keeping one window visible per group while parking the rest off-screen and
 off the taskbar. The extension prepares the title bar and starts a bundled
 helper (`vscode-tabs.exe`) that tracks the windows and draws the tab strip.

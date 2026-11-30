@@ -32,7 +32,7 @@ Version" on the same page.
    to move between windows. Drag a tab inside the bar to reorder it, drag it out
    to the desktop to detach it into its own window, or drop it onto another VS
    Code window's tab bar to move it into that group.
-4. Stop the helper when needed. A VS Code Tabs icon sits in the Windows system
+4. Stop the helper when needed. A Window Tabs icon sits in the Windows system
    tray while the helper is running. Right-click it and select "Exit" to stop
    the helper and restore all grouped windows to the desktop and taskbar. The
    helper also exits on its own 10 seconds after the last VS Code window closes.
@@ -87,8 +87,8 @@ that do not match:
 
 ## Keyboard shortcuts
 
-The extension contributes "VS Code Tabs: Next Window Tab" (`vscodeTabs.nextTab`)
-and "VS Code Tabs: Previous Window Tab" (`vscodeTabs.previousTab`), bound to
+The extension contributes "Window Tabs: Next Window Tab" (`vscodeTabs.nextTab`)
+and "Window Tabs: Previous Window Tab" (`vscodeTabs.previousTab`), bound to
 `Ctrl+Tab` and `Ctrl+Shift+Tab` on Windows outside Quick Open. Change or remove
 these bindings in VS Code Keyboard Shortcuts. If the helper is not running, the
 commands fall back to VS Code's built-in recent editor switcher.

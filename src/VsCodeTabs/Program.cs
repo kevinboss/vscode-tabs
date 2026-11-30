@@ -25,7 +25,7 @@ internal static class Program
         using var tray = new NotifyIcon
         {
             Icon = icon,
-            Text = "VS Code Tabs",
+            Text = "Window Tabs",
             ContextMenuStrip = menu,
             Visible = true,
         };

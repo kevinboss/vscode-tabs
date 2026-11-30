@@ -1,6 +1,6 @@
 ---
 name: release
-description: Cut a new release of the VS Code Tabs extension. Bumps the version, tags it, and pushes so the Release workflow builds the win32-x64 .vsix (with the bundled vscode-tabs.exe) and publishes it to GitHub Releases and the VS Code Marketplace. Use when the user wants to ship a release or publish a new version.
+description: Cut a new release of the Window Tabs extension. Bumps the version, tags it, and pushes so the Release workflow builds the win32-x64 .vsix (with the bundled vscode-tabs.exe) and publishes it to GitHub Releases and the VS Code Marketplace. Use when the user wants to ship a release or publish a new version.
 ---
 
 # Release
@@ -78,4 +78,4 @@ Run from the repo root.
 - Release notes are auto-generated from commits since the last tag (`--generate-notes`).
   For curated notes, edit the release after it is created.
 - The repo is public.
-  The extension is Windows-only: users install it from the VS Code Marketplace (search "VS Code Tabs"), or download the `.vsix` from the GitHub Release and use "Install from VSIX".
+  The extension is Windows-only: users install it from the VS Code Marketplace (search "Window Tabs"), or download the `.vsix` from the GitHub Release and use "Install from VSIX".

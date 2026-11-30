@@ -45,7 +45,7 @@ internal sealed class TabStrip : Form
         AutoScaleMode = AutoScaleMode.None;
         DoubleBuffered = true;
         BackColor = palette.Background;
-        Text = "VS Code Tabs";
+        Text = "Window Tabs";
         (nameFont, detailFont) = CreateFonts(scale);
         pollTimer.Tick += (_, _) =>
         {

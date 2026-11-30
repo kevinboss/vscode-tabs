@@ -1,6 +1,6 @@
 {
   "name": "vscode-tabs",
-  "displayName": "VS Code Tabs",
+  "displayName": "Window Tabs",
   "description": "Groups VS Code windows into tabs in the title bar.",
   "version": "0.8.0",
   "publisher": "kevinboss",
@@ -44,12 +44,12 @@
       {
         "command": "vscodeTabs.nextTab",
         "title": "Next Window Tab",
-        "category": "VS Code Tabs"
+        "category": "Window Tabs"
       },
       {
         "command": "vscodeTabs.previousTab",
         "title": "Previous Window Tab",
-        "category": "VS Code Tabs"
+        "category": "Window Tabs"
       }
     ],
     "keybindings": [
@@ -65,7 +65,7 @@
       }
     ],
     "configuration": {
-      "title": "VS Code Tabs",
+      "title": "Window Tabs",
       "properties": {
         "vscodeTabs.executable": {
           "type": "string",
