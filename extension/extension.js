@@ -33,7 +33,14 @@ function activate(context) {
       send('next', 'workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup')),
     vscode.commands.registerCommand('vscodeTabs.previousTab', () =>
       send('previous', 'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup')),
-    vscode.window.onDidChangeActiveColorTheme(() => send('theme')),
+    vscode.window.onDidChangeActiveColorTheme(reportTheme),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (['workbench.colorCustomizations', 'workbench.hover.delay', 'workbench.modernUIFrostedGlass',
+        'workbench.modernUIFrostedGlassOpacity', 'workbench.reduceTransparency', 'workbench.experimental.modernUI']
+        .some((section) => event.affectsConfiguration(section))) {
+        reportTheme();
+      }
+    }),
   );
   promptForSettings(context);
   listen();
@@ -59,7 +66,7 @@ function listen() {
   let buffer = '';
   listener.socket = socket;
   socket.setEncoding('utf8');
-  socket.on('connect', () => socket.write('listen\n'));
+  socket.on('connect', () => socket.write(`listen\n${themeLine()}\n`));
   socket.on('data', (chunk) => {
     buffer += chunk;
     let end;
@@ -96,6 +103,163 @@ function ownsWindow(folder) {
   return [vscode.workspace.workspaceFolders?.[0]?.uri, vscode.workspace.workspaceFile]
     .filter((uri) => uri?.scheme === 'file')
     .some((uri) => normalize(uri.fsPath) === normalize(folder));
+}
+
+function reportTheme() {
+  if (listener.socket && !listener.socket.connecting && !listener.socket.destroyed) {
+    listener.socket.write(`${themeLine()}\n`);
+  }
+  send('theme');
+}
+
+const { Light, Dark, HighContrast, HighContrastLight } = vscode.ColorThemeKind;
+
+const defaultColors = {
+  'list.hoverBackground': { [Light]: '#f0f0f0', [Dark]: '#2a2d2e', [HighContrast]: '#ffffff1a', [HighContrastLight]: '#0f4a851a' },
+  'editorWidget.background': { [Light]: '#f3f3f3', [Dark]: '#252526', [HighContrast]: '#0c141f', [HighContrastLight]: '#ffffff' },
+  foreground: { [Light]: '#616161', [Dark]: '#cccccc', [HighContrast]: '#ffffff', [HighContrastLight]: '#292929' },
+  contrastBorder: { [HighContrast]: '#6fc3df', [HighContrastLight]: '#0f4a85' },
+};
+
+function themeLine() {
+  const hover = vscode.workspace.getConfiguration('workbench').get('hover.delay');
+  const fields = { delay: Number.isFinite(hover) ? Math.round(hover) : '', glass: glassOpacity(), ...themeHoverColors() };
+  return `theme ${Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(' ')}`;
+}
+
+function glassOpacity() {
+  const workbench = vscode.workspace.getConfiguration('workbench');
+  const enabled = workbench.get('experimental.modernUI') !== false && workbench.get('modernUIFrostedGlass') !== false
+    && workbench.get('reduceTransparency') !== 'on' && workbench.get('reduceTransparency') !== true;
+  const opacity = workbench.get('modernUIFrostedGlassOpacity');
+  return enabled ? Math.min(100, Math.max(50, Number.isFinite(opacity) ? opacity : 80)) : 100;
+}
+
+function themeHoverColors() {
+  try {
+    const name = activeThemeName();
+    const file = name && themeFile(name);
+    if (!file) {
+      return {};
+    }
+    const kind = vscode.window.activeColorTheme.kind;
+    const colors = { ...themeColors(file), ...customColors(name) };
+    const color = (...keys) => {
+      for (const key of keys) {
+        const value = typeof colors[key] === 'string' ? colors[key] : defaultColors[key]?.[kind];
+        if (value) {
+          return value;
+        }
+      }
+      return '';
+    };
+    const highContrast = kind === HighContrast || kind === HighContrastLight;
+    const widgetText = color('editorWidget.foreground', 'foreground');
+    const widgetBorder = typeof colors['editorWidget.border'] === 'string'
+      ? colors['editorWidget.border']
+      : highContrast ? color('contrastBorder') : withAlpha(widgetText, 0.2);
+    return {
+      tabHover: color('modernTab.hoverBackground', 'list.hoverBackground'),
+      card: color('editorHoverWidget.background', 'editorWidget.background'),
+      cardBorder: typeof colors['editorHoverWidget.border'] === 'string' ? colors['editorHoverWidget.border'] : widgetBorder,
+      cardText: color('editorHoverWidget.foreground', 'editorWidget.foreground', 'foreground'),
+    };
+  } catch {
+    return {};
+  }
+}
+
+function withAlpha(color, alpha) {
+  let hex = color.replace('#', '');
+  if (hex.length <= 4) {
+    hex = [...hex].map((digit) => digit + digit).join('');
+  }
+  if (!/^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex)) {
+    return '';
+  }
+  const own = hex.length === 8 ? parseInt(hex.slice(6), 16) / 255 : 1;
+  return `#${hex.slice(0, 6)}${Math.round(own * alpha * 255).toString(16).padStart(2, '0')}`;
+}
+
+function activeThemeName() {
+  const workbench = vscode.workspace.getConfiguration('workbench');
+  const window = vscode.workspace.getConfiguration('window');
+  const kind = vscode.window.activeColorTheme.kind;
+  const highContrast = kind === vscode.ColorThemeKind.HighContrast || kind === vscode.ColorThemeKind.HighContrastLight;
+  if ((highContrast && window.get('autoDetectHighContrast')) || window.get('autoDetectColorScheme')) {
+    const preferred = {
+      [vscode.ColorThemeKind.Light]: 'preferredLightColorTheme',
+      [vscode.ColorThemeKind.Dark]: 'preferredDarkColorTheme',
+      [vscode.ColorThemeKind.HighContrast]: 'preferredHighContrastColorTheme',
+      [vscode.ColorThemeKind.HighContrastLight]: 'preferredHighContrastLightColorTheme',
+    };
+    return workbench.get(preferred[kind]);
+  }
+  return workbench.get('colorTheme');
+}
+
+function themeFile(name) {
+  for (const extension of vscode.extensions.all) {
+    for (const theme of extension.packageJSON?.contributes?.themes ?? []) {
+      if ((theme.id ?? theme.label) === name && typeof theme.path === 'string') {
+        return path.join(extension.extensionPath, theme.path);
+      }
+    }
+  }
+  return undefined;
+}
+
+function themeColors(file, depth = 0) {
+  const theme = parseJsonc(fs.readFileSync(file, 'utf8'));
+  const include = typeof theme.include === 'string' && theme.include.endsWith('.json') && depth < 8
+    ? themeColors(path.join(path.dirname(file), theme.include), depth + 1)
+    : {};
+  return { ...include, ...(theme.colors ?? {}) };
+}
+
+function customColors(name) {
+  const customizations = vscode.workspace.getConfiguration('workbench').get('colorCustomizations') ?? {};
+  const unscoped = Object.fromEntries(Object.entries(customizations).filter(([key]) => !key.startsWith('[')));
+  const scoped = Object.entries(customizations)
+    .filter(([key, value]) => key.startsWith('[') && typeof value === 'object' && scopeMatches(key, name))
+    .map(([, value]) => value);
+  return Object.assign(unscoped, ...scoped);
+}
+
+function scopeMatches(key, name) {
+  return [...key.matchAll(/\[([^\]]+)\]/g)].some(([, pattern]) => {
+    const expression = pattern.replace(/[.+?^${}()|\\]/g, '\\$&').replace(/\*/g, '.*');
+    return new RegExp(`^${expression}$`).test(name);
+  });
+}
+
+function parseJsonc(text) {
+  let json = '';
+  for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"') {
+      const start = i;
+      for (i++; i < text.length && text[i] !== '"'; i++) {
+        if (text[i] === '\\') {
+          i++;
+        }
+      }
+      json += text.slice(start, i + 1);
+    } else if (char === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') {
+        i++;
+      }
+      json += '\n';
+    } else if (char === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 1;
+    } else if (char === ',' && /^\s*[}\]]/.test(text.slice(i + 1, i + 200))) {
+      continue;
+    } else {
+      json += char;
+    }
+  }
+  return JSON.parse(json);
 }
 
 function send(command, fallback) {

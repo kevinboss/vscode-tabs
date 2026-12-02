@@ -46,7 +46,18 @@ internal static class CommandPipe
             try
             {
                 while (await reader.ReadLineAsync().ConfigureAwait(false) is { } reply)
-                    Accept(reply);
+                {
+                    if (reply.StartsWith("theme ", StringComparison.Ordinal))
+                    {
+                        var hints = ThemeHints.Parse(reply["theme ".Length..]);
+                        if (executable is not null)
+                            ui.Post(_ => manager.SetThemeHints(executable, hints), null);
+                    }
+                    else
+                    {
+                        Accept(reply);
+                    }
+                }
             }
             catch (IOException)
             {

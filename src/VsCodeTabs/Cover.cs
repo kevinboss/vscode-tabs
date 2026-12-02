@@ -47,38 +47,7 @@ internal sealed class Cover : Form
         }
 
         var cover = new Cover();
-        cover.Present(canvas, bounds);
+        Layered.Present(cover.Handle, canvas, bounds);
         return cover;
-    }
-
-    void Present(Bitmap canvas, Rectangle bounds)
-    {
-        var screenDc = Native.GetDC(IntPtr.Zero);
-        var memoryDc = Native.CreateCompatibleDC(screenDc);
-        var bitmap = canvas.GetHbitmap(Color.FromArgb(0));
-        var previous = Native.SelectObject(memoryDc, bitmap);
-        try
-        {
-            var destination = bounds.Location;
-            var size = bounds.Size;
-            var source = Point.Empty;
-            var blend = new Native.BLENDFUNCTION
-            {
-                BlendOp = Native.AC_SRC_OVER,
-                SourceConstantAlpha = 255,
-                AlphaFormat = Native.AC_SRC_ALPHA,
-            };
-            Native.UpdateLayeredWindow(Handle, screenDc, ref destination, ref size, memoryDc, ref source, 0, ref blend,
-                Native.ULW_ALPHA);
-            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height,
-                Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
-        }
-        finally
-        {
-            Native.SelectObject(memoryDc, previous);
-            Native.DeleteObject(bitmap);
-            Native.DeleteDC(memoryDc);
-            Native.ReleaseDC(IntPtr.Zero, screenDc);
-        }
     }
 }

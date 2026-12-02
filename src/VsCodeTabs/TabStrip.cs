@@ -10,11 +10,17 @@ internal sealed class TabStrip : Form, IAnimated
     const int ShimmerCycleMilliseconds = 1500;
     const int FadeOutMilliseconds = 167;
     const double StaticLoadingOpacity = 0.6;
+    const int CardGraceMilliseconds = 300;
 
     readonly TabGroup group;
-    readonly ToolTip toolTip = new() { ShowAlways = true };
+    readonly TabHover card = new();
+    readonly System.Windows.Forms.Timer cardTimer = new();
     readonly List<(IntPtr Hwnd, Rectangle Tab, Rectangle Close, TabLabel Label)> layout = [];
-    Palette palette = Palette.From(Color.FromArgb(0x18, 0x18, 0x18), Color.Empty, Color.Empty);
+    Palette palette = Palette.From(Color.FromArgb(0x18, 0x18, 0x18), Color.Empty, Color.Empty, ThemeHints.Default);
+    int hoverDelay = ThemeHints.Default.HoverDelay;
+    IntPtr cardTab;
+    IntPtr cardBlocked;
+    long cardHiddenAt = long.MinValue / 2;
     Rectangle plus;
     float scale = 1f;
     int hoverIndex = -1;
@@ -31,7 +37,6 @@ internal sealed class TabStrip : Form, IAnimated
     int iconArea;
     Icon? appIcon;
     (string Path, int Size) appIconKey;
-    string toolTipText = "";
     bool motion = true;
     readonly Dictionary<IntPtr, long> loadingSeen = [];
     readonly Dictionary<IntPtr, (long Start, long FadeSince)> fades = [];
@@ -54,6 +59,7 @@ internal sealed class TabStrip : Form, IAnimated
             UpdateAnimation();
         };
         pollTimer.Start();
+        cardTimer.Tick += (_, _) => ShowCard();
     }
 
     public void OnFrame()
@@ -185,6 +191,7 @@ internal sealed class TabStrip : Form, IAnimated
         SetScale(source.scale);
         iconArea = source.iconArea;
         placed = source.placed;
+        hoverDelay = source.hoverDelay;
         if (palette != source.palette)
         {
             palette = source.palette;
@@ -244,13 +251,15 @@ internal sealed class TabStrip : Form, IAnimated
         hoverClose = false;
         hoverPlus = false;
         dropIndex = -1;
+        HideCard();
         if (Native.IsWindowVisible(Handle))
             Native.ShowWindow(Handle, Native.SW_HIDE);
     }
 
-    public void ApplyTheme(TitleColors colors)
+    public void ApplyTheme(TitleColors colors, ThemeHints hints)
     {
-        var next = Palette.From(colors.Background, colors.Foreground, colors.Edge);
+        hoverDelay = hints.HoverDelay;
+        var next = Palette.From(colors.Background, colors.Foreground, colors.Edge, hints);
         if (next == palette)
             return;
         palette = next;
@@ -314,7 +323,7 @@ internal sealed class TabStrip : Form, IAnimated
             var textRight = isActive || isHovered ? close.Left - S(4) : tab.Right - S(10);
             var nameBounds = Rectangle.FromLTRB(tab.Left + S(10), tab.Top, textRight, tab.Bottom);
             var nameSize = LabelText.NameSize(scale);
-            runs.Add(new TextRun(label.Name, nameSize, nameBounds, Fade(isActive ? palette.ActiveText : palette.InactiveText)));
+            runs.Add(new TextRun(label.Name, nameSize, nameBounds, Fade(isActive || isHovered ? palette.ActiveText : palette.InactiveText)));
 
             if (label.Detail.Length > 0)
             {
@@ -327,8 +336,8 @@ internal sealed class TabStrip : Form, IAnimated
             if ((isActive || isHovered) && !isPlaceholder)
             {
                 if (isHovered && hoverClose)
-                    FillRounded(graphics, palette.ButtonHover, close);
-                DrawGlyph(graphics, close, Fade(isActive ? palette.ActiveText : palette.InactiveText), cross: true);
+                    FillRounded(graphics, isActive ? palette.ButtonHover : palette.HoverButton, close);
+                DrawGlyph(graphics, close, Fade(palette.ActiveText), cross: true);
             }
         }
 
@@ -367,7 +376,10 @@ internal sealed class TabStrip : Form, IAnimated
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
+        HideCard();
         Arrange();
+        var pressed = IndexAt(e.Location);
+        cardBlocked = pressed >= 0 ? layout[pressed].Hwnd : IntPtr.Zero;
         if (e.Button != MouseButtons.Left)
             return;
         var index = IndexAt(e.Location);
@@ -406,12 +418,53 @@ internal sealed class TabStrip : Form, IAnimated
             Invalidate();
         }
 
-        var text = hovered >= 0 && !TabGroup.IsPlaceholder(layout[hovered].Hwnd) ? Win.Title(layout[hovered].Hwnd) : "";
-        if (text != toolTipText)
+        UpdateCard(hovered >= 0 && !TabGroup.IsPlaceholder(layout[hovered].Hwnd) ? layout[hovered].Hwnd : IntPtr.Zero);
+    }
+
+    void UpdateCard(IntPtr hwnd)
+    {
+        if (hwnd != IntPtr.Zero && hwnd == cardBlocked)
+            return;
+        cardBlocked = IntPtr.Zero;
+        if (hwnd == cardTab)
+            return;
+        var recent = card.Showing || Environment.TickCount64 - cardHiddenAt < CardGraceMilliseconds;
+        HideCard();
+        cardTab = hwnd;
+        if (hwnd == IntPtr.Zero)
+            return;
+        if (recent)
         {
-            toolTipText = text;
-            toolTip.SetToolTip(this, text);
+            ShowCard();
+            return;
         }
+        cardTimer.Interval = Math.Max(1, hoverDelay);
+        cardTimer.Start();
+    }
+
+    void ShowCard()
+    {
+        cardTimer.Stop();
+        Arrange();
+        var index = layout.FindIndex(entry => entry.Hwnd == cardTab);
+        var bounds = ScreenBounds;
+        if (index < 0 || dragIndex >= 0 || bounds.IsEmpty)
+            return;
+        var text = TitleParser.Identity(Win.Title(cardTab));
+        if (text.Length == 0)
+            return;
+        var tab = layout[index].Tab;
+        card.ShowBelow(new Rectangle(bounds.X + tab.X, bounds.Y + tab.Y, tab.Width, tab.Height), text, palette, scale);
+    }
+
+    void HideCard()
+    {
+        cardTimer.Stop();
+        cardTab = IntPtr.Zero;
+        if (!card.Showing)
+            return;
+        card.HideCard();
+        cardHiddenAt = Environment.TickCount64;
     }
 
     protected override void OnMouseUp(MouseEventArgs e)
@@ -440,6 +493,7 @@ internal sealed class TabStrip : Form, IAnimated
         hoverIndex = -1;
         hoverClose = false;
         hoverPlus = false;
+        HideCard();
         Invalidate();
         base.OnMouseLeave(e);
     }
@@ -449,7 +503,8 @@ internal sealed class TabStrip : Form, IAnimated
         if (disposing)
         {
             FrameClock.Unsubscribe(this);
-            toolTip.Dispose();
+            cardTimer.Dispose();
+            card.Dispose();
             pollTimer.Dispose();
             appIcon?.Dispose();
         }

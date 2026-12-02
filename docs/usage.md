@@ -40,7 +40,7 @@ Version" on the same page.
 ## Features
 
 - Title bar tab strip showing each window's folder name and parent folder, with
-  the full window title on hover.
+  the full folder path on hover.
 - Click a tab to switch to that window, click its close button or middle-click
   the tab to close it, and click `+` to open a new VS Code window in the current
   group.

@@ -15,6 +15,7 @@ internal sealed class TabManager : IDisposable
     readonly Queue<(uint Event, IntPtr Hwnd)> pending = new();
     readonly Dictionary<(IntPtr Hwnd, bool Focused), TitleColors> titleColors = [];
     readonly Dictionary<bool, TitleColors> lastTitleColors = [];
+    readonly Dictionary<string, ThemeHints> themeHints = new(StringComparer.OrdinalIgnoreCase);
     readonly Native.WinEventProc proc;
     readonly System.Windows.Forms.Timer pruneTimer = new() { Interval = 1000 };
     readonly System.Windows.Forms.Timer dragTimer = new() { Interval = 10 };
@@ -59,6 +60,18 @@ internal sealed class TabManager : IDisposable
         foreach (var group in groups)
             group.ScheduleMeasure();
     }
+
+    public void SetThemeHints(string executable, ThemeHints hints)
+    {
+        if (themeHints.TryGetValue(executable, out var known) && known == hints)
+            return;
+        themeHints[executable] = hints;
+        foreach (var group in groups)
+            group.ShowFocus();
+    }
+
+    public ThemeHints Hints(IntPtr hwnd) =>
+        Win.ProcessPath(hwnd) is { } executable && themeHints.TryGetValue(executable, out var hints) ? hints : ThemeHints.Default;
 
     void ForgetColors()
     {

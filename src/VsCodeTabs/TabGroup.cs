@@ -493,7 +493,7 @@ internal sealed class TabGroup : IDisposable
     {
         Interlocked.Increment(ref focusWatch);
         if (active != IntPtr.Zero && manager.Colors(active, Native.GetForegroundWindow() == active) is { } colors)
-            strip.ApplyTheme(colors);
+            strip.ApplyTheme(colors, manager.Hints(active));
     }
 
     public void FollowFocus()
@@ -505,7 +505,7 @@ internal sealed class TabGroup : IDisposable
         var expected = colors.Background;
         if (expected.ToArgb() == previous.ToArgb())
         {
-            strip.ApplyTheme(colors);
+            strip.ApplyTheme(colors, manager.Hints(window));
             return;
         }
         var bounds = strip.ScreenBounds;
@@ -526,7 +526,7 @@ internal sealed class TabGroup : IDisposable
             ui.Post(_ =>
             {
                 if (focusWatch == watch && active == window)
-                    strip.ApplyTheme(colors);
+                    strip.ApplyTheme(colors, manager.Hints(window));
             }, null);
         });
     }
@@ -723,7 +723,7 @@ internal sealed class TabGroup : IDisposable
             return;
         }
         manager.RememberColors(active, Native.GetForegroundWindow() == active, bar.Colors);
-        strip.ApplyTheme(bar.Colors);
+        strip.ApplyTheme(bar.Colors, manager.Hints(active));
         var geometry = bar with { Colors = default };
         if (manager.TitleBars.TryGetValue(zoomed, out var known) && known == geometry)
         {
