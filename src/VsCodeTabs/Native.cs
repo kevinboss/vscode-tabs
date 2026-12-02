@@ -226,6 +226,20 @@ internal static class Native
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+    [DllImport("dwmapi.dll")]
+    public static extern int DwmFlush();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
+
+    [DllImport("dcomp.dll")]
+    public static extern uint DCompositionWaitForCompositorClock(uint count, IntPtr handles, uint timeoutInMs);
+
+    public const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
+
+    [DllImport("user32.dll")]
+    public static extern bool SystemParametersInfo(uint action, uint param, out bool value, uint winIni);
+
     [DllImport("user32.dll")]
     public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr screenDc, ref Point destination, ref Size size,
         IntPtr sourceDc, ref Point source, uint colorKey, ref BLENDFUNCTION blend, uint flags);

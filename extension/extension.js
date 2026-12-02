@@ -79,8 +79,9 @@ function listen() {
 }
 
 function answer(socket, line) {
-  const request = /^new-window (\d+) ?(.*)$/.exec(line);
-  if (!request || !ownsWindow(request[2])) {
+  const any = /^new-window-any (\d+)$/.exec(line);
+  const request = any ?? /^new-window (\d+) ?(.*)$/.exec(line);
+  if (!request || (!any && !ownsWindow(request[2]))) {
     return;
   }
   socket.write(`accepted ${request[1]}\n`);

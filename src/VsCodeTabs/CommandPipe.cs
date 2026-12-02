@@ -5,10 +5,13 @@ namespace VsCodeTabs;
 
 internal static class CommandPipe
 {
+    const int OwnerTimeoutMilliseconds = 250;
     const int NewWindowTimeoutMilliseconds = 1000;
 
+    sealed record Listener(StreamWriter Writer, string? Executable);
+
     static readonly string Name = $"vscode-tabs-{Environment.UserName}";
-    static readonly ConcurrentDictionary<NamedPipeServerStream, StreamWriter> Listeners = new();
+    static readonly ConcurrentDictionary<NamedPipeServerStream, Listener> Listeners = new();
     static readonly ConcurrentDictionary<int, TaskCompletionSource> Requests = new();
     static int lastRequest;
 
@@ -36,7 +39,10 @@ internal static class CommandPipe
                 return;
             }
 
-            Listeners[server] = new StreamWriter(server, leaveOpen: true) { AutoFlush = true };
+            var executable = Native.GetNamedPipeClientProcessId(server.SafePipeHandle, out var processId)
+                ? Win.ProcessPathOf(processId)
+                : null;
+            Listeners[server] = new Listener(new StreamWriter(server, leaveOpen: true) { AutoFlush = true }, executable);
             try
             {
                 while (await reader.ReadLineAsync().ConfigureAwait(false) is { } reply)
@@ -60,7 +66,7 @@ internal static class CommandPipe
             request.TrySetResult();
     }
 
-    public static async Task<bool> RequestNewWindow(string folder)
+    public static async Task<bool> RequestNewWindow(string folder, string? executable)
     {
         if (Listeners.IsEmpty)
             return false;
@@ -68,22 +74,42 @@ internal static class CommandPipe
         var id = Interlocked.Increment(ref lastRequest);
         var request = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Requests[id] = request;
-        foreach (var (server, writer) in Listeners)
+        try
         {
+            Send(Listeners.Keys, $"new-window {id} {folder}");
+            if (await Accepted(request, OwnerTimeoutMilliseconds))
+                return true;
+            var sibling = Listeners.FirstOrDefault(entry =>
+                executable is not null && string.Equals(entry.Value.Executable, executable, StringComparison.OrdinalIgnoreCase)).Key;
+            if (sibling is not null)
+                Send([sibling], $"new-window-any {id}");
+            return await Accepted(request, NewWindowTimeoutMilliseconds - OwnerTimeoutMilliseconds);
+        }
+        finally
+        {
+            Requests.TryRemove(id, out _);
+        }
+    }
+
+    static async Task<bool> Accepted(TaskCompletionSource request, int milliseconds) =>
+        await Task.WhenAny(request.Task, Task.Delay(milliseconds)) == request.Task;
+
+    static void Send(IEnumerable<NamedPipeServerStream> servers, string line)
+    {
+        foreach (var server in servers)
+        {
+            if (!Listeners.TryGetValue(server, out var listener))
+                continue;
             try
             {
-                lock (writer)
-                    writer.WriteLine($"new-window {id} {folder}");
+                lock (listener.Writer)
+                    listener.Writer.WriteLine(line);
             }
             catch (Exception exception) when (exception is IOException or ObjectDisposedException)
             {
                 Listeners.TryRemove(server, out _);
             }
         }
-
-        var accepted = await Task.WhenAny(request.Task, Task.Delay(NewWindowTimeoutMilliseconds)) == request.Task;
-        Requests.TryRemove(id, out _);
-        return accepted;
     }
 
     static void Run(string line, TabManager manager)

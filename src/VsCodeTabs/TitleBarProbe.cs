@@ -125,7 +125,7 @@ internal static class TitleBarProbe
 
     static int[]? Capture(IntPtr hwnd, Size size, Rectangle region)
     {
-        using var bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppRgb);
+        using var bitmap = new Bitmap(Math.Min(size.Width, region.Right), Math.Min(size.Height, region.Bottom), PixelFormat.Format32bppRgb);
         using (var graphics = Graphics.FromImage(bitmap))
         {
             var dc = graphics.GetHdc();

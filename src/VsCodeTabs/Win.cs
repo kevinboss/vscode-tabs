@@ -61,17 +61,22 @@ internal static class Win
         Native.GetWindowThreadProcessId(hwnd, out var processId);
         if (processPaths.TryGetValue(processId, out var path))
             return path;
+        path = ProcessPathOf(processId);
+        processPaths[processId] = path;
+        return path;
+    }
+
+    public static string? ProcessPathOf(uint processId)
+    {
         try
         {
             using var process = Process.GetProcessById((int)processId);
-            path = process.MainModule?.FileName;
+            return process.MainModule?.FileName;
         }
         catch (Exception)
         {
-            path = null;
+            return null;
         }
-        processPaths[processId] = path;
-        return path;
     }
 
     public static string Title(IntPtr hwnd)

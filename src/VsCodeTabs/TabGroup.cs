@@ -28,9 +28,9 @@ internal sealed class TabGroup : IDisposable
     readonly System.Windows.Forms.Timer closeTimer = new() { Interval = ClosingTimeoutMilliseconds };
 
     Cover? cover;
-    bool pendingTab;
-    IntPtr loadingTab;
-    long loadingSince;
+    readonly List<long> pending = [];
+    readonly Dictionary<IntPtr, long> loading = [];
+    bool probing;
     IntPtr coveredFrom;
     long coverUntil;
     IntPtr active;
@@ -159,7 +159,7 @@ internal sealed class TabGroup : IDisposable
         var executable = active != IntPtr.Zero ? Win.ProcessPath(active) : null;
         var folder = active != IntPtr.Zero ? TitleParser.Folder(Win.Title(active)) : null;
         Native.AllowSetForegroundWindow(Native.ASFW_ANY);
-        if (await CommandPipe.RequestNewWindow(folder ?? ""))
+        if (await CommandPipe.RequestNewWindow(folder ?? "", executable))
             return;
         var start = new ProcessStartInfo(executable ?? "code", "--new-window")
         {
@@ -176,8 +176,7 @@ internal sealed class TabGroup : IDisposable
         DropCover();
         if (active == IntPtr.Zero || !Native.IsWindowVisible(active) || Native.IsIconic(active))
             return;
-        pendingTab = true;
-        loadingSince = Environment.TickCount64;
+        pending.Add(Environment.TickCount64);
         strip.Refresh();
         cover = Cover.Over(TitleBarArea(active), strip.ScreenBounds);
         coveredFrom = active;
@@ -185,31 +184,111 @@ internal sealed class TabGroup : IDisposable
         coverTimer.Start();
     }
 
+    void StartLoading(IntPtr hwnd)
+    {
+        if (pending.Count > 0)
+        {
+            loading[hwnd] = pending[0];
+            pending.RemoveAt(0);
+        }
+        else
+            loading[hwnd] = Environment.TickCount64;
+        coverTimer.Start();
+    }
+
     void CheckCover()
     {
-        if (cover is null || Environment.TickCount64 >= coverUntil)
+        var now = Environment.TickCount64;
+        if (cover is not null && now >= coverUntil)
             DropCover();
-        else if (active != coveredFrom && Native.IsWindowVisible(active)
-            && TitleBarProbe.Measure(active, TitleBarArea(active), Win.Scale(active), strip.TabAreaScreenBounds) is not null)
-            DropCover();
+        if (pending.RemoveAll(since => now >= since + CoverTimeoutMilliseconds) > 0 && !strip.IsDisposed)
+            strip.Invalidate();
+        foreach (var (hwnd, since) in loading.ToList())
+        {
+            if (!Native.IsWindow(hwnd) || now >= since + CoverTimeoutMilliseconds)
+                EndLoading(hwnd);
+        }
+        ProbeActive();
+        StopCoverTimerWhenIdle();
+    }
+
+    void ProbeActive()
+    {
+        var target = active;
+        var waiting = (cover is not null && target != coveredFrom) || loading.ContainsKey(target);
+        if (probing || !waiting || !Native.IsWindowVisible(target))
+            return;
+        probing = true;
+        var area = TitleBarArea(target);
+        var scale = Win.Scale(target);
+        var exclude = strip.TabAreaScreenBounds;
+        Task.Run(() => TitleBarProbe.Measure(target, area, scale, exclude) is not null)
+            .ContinueWith(task =>
+            {
+                probing = false;
+                if (task.IsCompletedSuccessfully && task.Result && !strip.IsDisposed)
+                    OnTitleBarDrawn(target);
+            }, TaskScheduler.FromCurrentSynchronizationContext());
+    }
+
+    void OnTitleBarDrawn(IntPtr hwnd)
+    {
+        if (cover is not null && hwnd == active && hwnd != coveredFrom)
+        {
+            if (pending.Count > 0)
+                MoveCover(hwnd);
+            else
+                DropCover();
+        }
+        EndLoading(hwnd);
+        StopCoverTimerWhenIdle();
+    }
+
+    void MoveCover(IntPtr hwnd)
+    {
+        var next = Cover.Over(TitleBarArea(hwnd), strip.ScreenBounds);
+        cover?.Dispose();
+        cover = next;
+        coveredFrom = hwnd;
+        coverUntil = Environment.TickCount64 + CoverTimeoutMilliseconds;
+    }
+
+    void EndLoading(IntPtr hwnd)
+    {
+        if (loading.Remove(hwnd) && !strip.IsDisposed)
+            strip.Invalidate();
+    }
+
+    void StopCoverTimerWhenIdle()
+    {
+        if (cover is null && pending.Count == 0 && loading.Count == 0)
+            coverTimer.Stop();
     }
 
     void DropCover()
     {
-        coverTimer.Stop();
         cover?.Dispose();
         cover = null;
-        pendingTab = false;
-        loadingTab = IntPtr.Zero;
+        StopCoverTimerWhenIdle();
         if (!strip.IsDisposed)
             strip.Invalidate();
     }
 
-    public bool PendingTab => pendingTab;
+    public int PendingCount => pending.Count;
 
-    public IntPtr LoadingTab => loadingTab;
+    public static IntPtr Placeholder(int index) => new(-1 - index);
 
-    public long LoadingSince => loadingSince;
+    public static bool IsPlaceholder(IntPtr hwnd) => hwnd.ToInt64() < 0;
+
+    static int PendingIndex(IntPtr hwnd) => (int)(-1 - hwnd.ToInt64());
+
+    public IReadOnlyCollection<IntPtr> LoadingTabs => loading.Keys;
+
+    public bool IsLoading(IntPtr hwnd) => IsPlaceholder(hwnd) ? PendingIndex(hwnd) < pending.Count : loading.ContainsKey(hwnd);
+
+    public long LoadingSince(IntPtr hwnd) => IsPlaceholder(hwnd)
+        ? pending.ElementAtOrDefault(PendingIndex(hwnd))
+        : loading.GetValueOrDefault(hwnd);
 
     static Rectangle TitleBarArea(IntPtr hwnd) => Native.IsZoomed(hwnd) ? Win.WorkArea(hwnd) : Win.VisibleBounds(hwnd);
 
@@ -363,11 +442,7 @@ internal sealed class TabGroup : IDisposable
             SaveOrder();
             settling = hwnd;
             settlingUntil = Environment.TickCount64 + SettleMilliseconds;
-            if (pendingTab)
-            {
-                pendingTab = false;
-                loadingTab = hwnd;
-            }
+            StartLoading(hwnd);
         }
         active = hwnd;
         var swapped = SwapStrips(previous, hwnd);

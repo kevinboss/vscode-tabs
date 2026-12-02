@@ -4,18 +4,11 @@ namespace VsCodeTabs;
 
 internal sealed class TabGhost : Form
 {
-    const TextFormatFlags LabelFormat = TextFormatFlags.Left | TextFormatFlags.VerticalCenter
-        | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-
-    const TextFormatFlags MeasureFormat = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
-
     const byte GhostAlpha = 230;
 
     readonly TabLabel label;
     readonly Palette palette;
     readonly float scale;
-    readonly Font nameFont;
-    readonly Font detailFont;
 
     public TabGhost(TabLabel label, Palette palette, float scale, Size size)
     {
@@ -29,7 +22,6 @@ internal sealed class TabGhost : Form
         DoubleBuffered = true;
         BackColor = palette.Background;
         Size = size;
-        (nameFont, detailFont) = TabStrip.CreateFonts(scale);
     }
 
     protected override CreateParams CreateParams
@@ -74,8 +66,8 @@ internal sealed class TabGhost : Form
             path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
             path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90);
             path.CloseFigure();
-            using var fill = new SolidBrush(palette.ActiveBackground);
-            using var border = new Pen(palette.ActiveBorder.IsEmpty ? palette.ButtonHover : palette.ActiveBorder);
+            using var fill = new SolidBrush(palette.Background);
+            using var border = new Pen(palette.ActiveBorder);
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.FillPath(fill, path);
             graphics.DrawPath(border, path);
@@ -83,24 +75,16 @@ internal sealed class TabGhost : Form
         }
 
         var nameBounds = Rectangle.FromLTRB(S(10), 0, ClientSize.Width - S(10), ClientSize.Height);
-        TextRenderer.DrawText(graphics, label.Name, nameFont, nameBounds, palette.ActiveText, LabelFormat);
+        var nameSize = LabelText.NameSize(scale);
+        var runs = new List<TextRun> { new(label.Name, nameSize, nameBounds, palette.ActiveText) };
         if (label.Detail.Length > 0)
         {
-            var nameWidth = TextRenderer.MeasureText(graphics, label.Name, nameFont, Size.Empty, MeasureFormat).Width;
+            var nameWidth = LabelText.Width(label.Name, nameSize);
             var detailBounds = Rectangle.FromLTRB(nameBounds.Left + nameWidth + S(6), 0, nameBounds.Right, ClientSize.Height);
             if (detailBounds.Width > S(12))
-                TextRenderer.DrawText(graphics, label.Detail, detailFont, detailBounds, palette.DetailText, LabelFormat);
+                runs.Add(new TextRun(label.Detail, LabelText.DetailSize(scale), detailBounds, palette.DetailText));
         }
-    }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing)
-        {
-            nameFont.Dispose();
-            detailFont.Dispose();
-        }
-        base.Dispose(disposing);
+        LabelText.Draw(graphics, ClientSize, runs);
     }
 
     int S(int value) => (int)Math.Round(value * scale);

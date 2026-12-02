@@ -39,7 +39,10 @@ If connecting fails, `Ctrl+Tab` and `Ctrl+Shift+Tab` fall back to VS Code's buil
 The helper also needs to ask an extension host to act, so each extension host keeps one connection open, which it starts with `listen`.
 The `+` button sends `new-window <id> <folder>` to every listener.
 The extension host whose first workspace folder or workspace file matches `<folder>` (or, for a window without a local folder, the focused one) replies `accepted <id>` and runs `workbench.action.newWindow`, so the new window opens in the same VS Code instance and profile as the group.
-If no listener accepts within a second, the helper starts the active window's `Code.exe --new-window` instead.
+A window that has only just opened often has no folder and no connected extension host yet, so nobody owns the request.
+If no listener accepts within 250 ms, the helper sends `new-window-any <id>` to exactly one listener whose extension host runs from the group's `Code.exe` (taken from the pipe client's process), and that host accepts unconditionally.
+The new window then opens in that host's profile, which matches the group unless its windows use different profiles.
+If still no listener accepts within a second of the click, the helper starts the active window's `Code.exe --new-window` instead.
 
 ## Handing over to a newer executable on update
 
