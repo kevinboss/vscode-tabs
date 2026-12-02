@@ -4,6 +4,12 @@ All notable changes to the Window Tabs extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-02
+
+### Changed
+- Hovering a tab highlights it with the colour VS Code uses for a hovered panel tab in the current theme, including your color customizations.
+- The tab tooltip is replaced by a hover card that looks like VS Code's own hovers. It shows the window's folder path and follows the `workbench.hover.delay` setting.
+
 ## [0.10.0] - 2026-12-02
 
 ### Changed
@@ -86,6 +92,7 @@ First Marketplace release.
 - On first start the extension offers to set the four VS Code settings the tab bar needs.
 - The helper is bundled as a self-contained exe. When the extension updates, the newer exe takes over from the running one without restoring the grouped windows.
 
+[0.12.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.12.0
 [0.10.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.10.0
 [0.8.1]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.8.1
 [0.8.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.8.0
