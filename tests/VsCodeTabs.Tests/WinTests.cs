@@ -1,0 +1,23 @@
+using System.Diagnostics;
+
+namespace VsCodeTabs.Tests;
+
+public sealed class WinTests
+{
+    [Fact]
+    public void A_window_reports_the_executable_of_its_process()
+    {
+        using var form = new Form();
+
+        Assert.Equal(Environment.ProcessPath, Win.ProcessPath(form.Handle), ignoreCase: true);
+    }
+
+    [Fact]
+    public void An_exited_process_has_no_path()
+    {
+        using var process = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit") { CreateNoWindow = true, UseShellExecute = false })!;
+        process.WaitForExit();
+
+        Assert.Null(Win.ProcessPathOf((uint)process.Id));
+    }
+}
