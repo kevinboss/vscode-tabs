@@ -4,7 +4,7 @@ All notable changes to the Window Tabs extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.14.0] - 2026-12-07
 
 ### Added
 - Tabs follow VS Code's zoom. Zooming a window in or out scales its tabs with it within about half a second, and every layout button at the right end of the title bar stays visible.
@@ -123,6 +123,7 @@ First Marketplace release.
 - On first start the extension offers to set the four VS Code settings the tab bar needs.
 - The helper is bundled as a self-contained exe. When the extension updates, the newer exe takes over from the running one without restoring the grouped windows.
 
+[0.14.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.14.0
 [0.12.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.12.0
 [0.10.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.10.0
 [0.8.1]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.8.1
