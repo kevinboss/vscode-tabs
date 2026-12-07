@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO.Pipes;
+using System.Threading.Channels;
 
 namespace VsCodeTabs;
 
@@ -7,8 +8,10 @@ internal static class CommandPipe
 {
     const int OwnerTimeoutMilliseconds = 250;
     const int NewWindowTimeoutMilliseconds = 1000;
+    const int MinRetryMilliseconds = 100;
+    const int MaxRetryMilliseconds = 5000;
 
-    sealed record Listener(StreamWriter Writer, string? Executable);
+    sealed record Listener(Channel<string> Outbox, string? Executable);
 
     static readonly string Name = $"vscode-tabs-{Environment.UserName}";
     static readonly ConcurrentDictionary<NamedPipeServerStream, Listener> Listeners = new();
@@ -18,12 +21,37 @@ internal static class CommandPipe
     public static async Task Listen(TabManager manager)
     {
         var ui = SynchronizationContext.Current ?? throw new InvalidOperationException("Listen must start on the UI thread.");
+        var retryDelay = 0;
         while (true)
         {
-            var server = new NamedPipeServerStream(Name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
-                PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-            await server.WaitForConnectionAsync().ConfigureAwait(false);
-            _ = Serve(server, manager, ui);
+            NamedPipeServerStream? server = null;
+            try
+            {
+                server = new NamedPipeServerStream(Name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                await server.WaitForConnectionAsync().ConfigureAwait(false);
+                retryDelay = 0;
+                _ = Serve(server, manager, ui);
+            }
+            catch (Exception exception)
+            {
+                server?.Dispose();
+                if (retryDelay == 0)
+                    TryLog(exception);
+                retryDelay = Math.Clamp(retryDelay * 2, MinRetryMilliseconds, MaxRetryMilliseconds);
+                await Task.Delay(retryDelay).ConfigureAwait(false);
+            }
+        }
+    }
+
+    static void TryLog(Exception exception)
+    {
+        try
+        {
+            Program.Log(exception);
+        }
+        catch (Exception logFailure) when (logFailure is IOException or UnauthorizedAccessException)
+        {
         }
     }
 
@@ -42,7 +70,9 @@ internal static class CommandPipe
             var executable = Native.GetNamedPipeClientProcessId(server.SafePipeHandle, out var processId)
                 ? Win.ProcessPathOf(processId)
                 : null;
-            Listeners[server] = new Listener(new StreamWriter(server, leaveOpen: true) { AutoFlush = true }, executable);
+            var listener = new Listener(Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true }), executable);
+            Listeners[server] = listener;
+            var pump = Pump(server, listener);
             try
             {
                 while (await reader.ReadLineAsync().ConfigureAwait(false) is { } reply)
@@ -51,11 +81,28 @@ internal static class CommandPipe
                     {
                         var hints = ThemeHints.Parse(reply["theme ".Length..]);
                         if (executable is not null)
-                            ui.Post(_ => manager.SetThemeHints(executable, hints), null);
+                            ui.Post(_ => manager.SetThemeHints(server, executable, hints), null);
+                    }
+                    else if (reply.StartsWith("title ", StringComparison.Ordinal))
+                    {
+                        if (reply["title ".Length..].Split('\t') is [var appName, var separator])
+                            ui.Post(_ => manager.SetHostTitle(server, new TitleFormat(appName, separator)), null);
+                    }
+                    else if (reply.StartsWith("prompt ", StringComparison.Ordinal))
+                    {
+                        var prompts = reply["prompt ".Length..] == "1";
+                        if (executable is not null)
+                            ui.Post(_ => manager.SetHostPrompt(server, executable, prompts), null);
+                    }
+                    else if (reply.StartsWith("folder ", StringComparison.Ordinal))
+                    {
+                        var folder = reply["folder ".Length..];
+                        if (executable is not null)
+                            ui.Post(_ => manager.SetHostFolder(server, executable, folder), null);
                     }
                     else
                     {
-                        Accept(reply);
+                        Accept(reply, server);
                     }
                 }
             }
@@ -65,16 +112,38 @@ internal static class CommandPipe
             finally
             {
                 Listeners.TryRemove(server, out _);
+                listener.Outbox.Writer.TryComplete();
+                ui.Post(_ => manager.ForgetHost(server), null);
             }
+            await pump.ConfigureAwait(false);
         }
     }
 
-    static void Accept(string reply)
+    static async Task Pump(NamedPipeServerStream server, Listener listener)
     {
-        const string prefix = "accepted ";
-        if (reply.StartsWith(prefix, StringComparison.Ordinal) && int.TryParse(reply[prefix.Length..], out var id)
-            && Requests.TryRemove(id, out var request))
-            request.TrySetResult();
+        try
+        {
+            using var writer = new StreamWriter(server, leaveOpen: true) { AutoFlush = true };
+            await foreach (var line in listener.Outbox.Reader.ReadAllAsync().ConfigureAwait(false))
+                await writer.WriteLineAsync(line).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+            Listeners.TryRemove(server, out _);
+        }
+    }
+
+    static void Accept(string reply, NamedPipeServerStream server)
+    {
+        var separator = reply.IndexOf(' ');
+        if (separator < 0 || !int.TryParse(reply[(separator + 1)..], out var id))
+            return;
+        var verb = reply[..separator];
+        if (verb is not ("claim" or "accepted") || !Requests.TryRemove(id, out var request))
+            return;
+        if (verb == "claim")
+            Send([server], $"go {id}");
+        request.TrySetResult();
     }
 
     public static async Task<bool> RequestNewWindow(string folder, string? executable)
@@ -85,21 +154,16 @@ internal static class CommandPipe
         var id = Interlocked.Increment(ref lastRequest);
         var request = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Requests[id] = request;
-        try
-        {
-            Send(Listeners.Keys, $"new-window {id} {folder}");
-            if (await Accepted(request, OwnerTimeoutMilliseconds))
-                return true;
-            var sibling = Listeners.FirstOrDefault(entry =>
-                executable is not null && string.Equals(entry.Value.Executable, executable, StringComparison.OrdinalIgnoreCase)).Key;
-            if (sibling is not null)
-                Send([sibling], $"new-window-any {id}");
-            return await Accepted(request, NewWindowTimeoutMilliseconds - OwnerTimeoutMilliseconds);
-        }
-        finally
-        {
-            Requests.TryRemove(id, out _);
-        }
+        Send(Listeners.Keys, $"new-window {id} {folder}");
+        if (await Accepted(request, OwnerTimeoutMilliseconds))
+            return true;
+        var sibling = Listeners.FirstOrDefault(entry =>
+            executable is not null && string.Equals(entry.Value.Executable, executable, StringComparison.OrdinalIgnoreCase)).Key;
+        if (sibling is not null)
+            Send([sibling], $"new-window-any {id}");
+        if (await Accepted(request, NewWindowTimeoutMilliseconds - OwnerTimeoutMilliseconds))
+            return true;
+        return !Requests.TryRemove(id, out _);
     }
 
     static async Task<bool> Accepted(TaskCompletionSource request, int milliseconds) =>
@@ -109,17 +173,8 @@ internal static class CommandPipe
     {
         foreach (var server in servers)
         {
-            if (!Listeners.TryGetValue(server, out var listener))
-                continue;
-            try
-            {
-                lock (listener.Writer)
-                    listener.Writer.WriteLine(line);
-            }
-            catch (Exception exception) when (exception is IOException or ObjectDisposedException)
-            {
-                Listeners.TryRemove(server, out _);
-            }
+            if (Listeners.TryGetValue(server, out var listener))
+                listener.Outbox.Writer.TryWrite(line);
         }
     }
 

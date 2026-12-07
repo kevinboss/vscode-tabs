@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Win32;
 
 namespace VsCodeTabs;
 
@@ -8,9 +9,27 @@ internal readonly record struct ThemeHints(
     Color CardBorder,
     Color CardText,
     int GlassOpacity,
-    int HoverDelay)
+    int HoverDelay,
+    int TabGap,
+    bool GlassAuto,
+    int TitleBarHeight)
 {
-    public static readonly ThemeHints Default = new(Color.Empty, Color.Empty, Color.Empty, Color.Empty, 100, 500);
+    const string PersonalizeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
+    public static readonly ThemeHints Default = new(Color.Empty, Color.Empty, Color.Empty, Color.Empty, 100, 500, 4, false, 30);
+
+    public int EffectiveGlass => GlassAuto && Registry.GetValue(PersonalizeKey, "EnableTransparency", 1) is 0 ? 100 : GlassOpacity;
+
+    public string Format() => string.Join(' ',
+        $"tabHover={FormatColor(TabHover)}",
+        $"card={FormatColor(Card)}",
+        $"cardBorder={FormatColor(CardBorder)}",
+        $"cardText={FormatColor(CardText)}",
+        $"glass={GlassOpacity}",
+        $"glassAuto={(GlassAuto ? 1 : 0)}",
+        $"delay={HoverDelay}",
+        $"gap={TabGap}",
+        $"titleBar={TitleBarHeight}");
 
     public static ThemeHints Parse(string fields)
     {
@@ -29,11 +48,16 @@ internal readonly record struct ThemeHints(
                 "cardText" => hints with { CardText = ParseColor(value) },
                 "glass" when int.TryParse(value, out var glass) => hints with { GlassOpacity = Math.Clamp(glass, 0, 100) },
                 "delay" when int.TryParse(value, out var delay) => hints with { HoverDelay = Math.Max(0, delay) },
+                "gap" when int.TryParse(value, out var gap) => hints with { TabGap = Math.Clamp(gap, 0, 16) },
+                "glassAuto" => hints with { GlassAuto = value == "1" },
+                "titleBar" when int.TryParse(value, out var height) => hints with { TitleBarHeight = Math.Clamp(height, 20, 80) },
                 _ => hints,
             };
         }
         return hints;
     }
+
+    static string FormatColor(Color color) => color.IsEmpty ? "" : $"#{color.R:x2}{color.G:x2}{color.B:x2}{color.A:x2}";
 
     static Color ParseColor(string value)
     {

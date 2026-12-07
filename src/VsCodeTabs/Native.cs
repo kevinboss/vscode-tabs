@@ -22,6 +22,7 @@ internal static class Native
     public const int SW_HIDE = 0;
     public const int SW_SHOWMAXIMIZED = 3;
     public const int SW_SHOWNOACTIVATE = 4;
+    public const int SW_RESTORE = 9;
 
     public const uint SWP_NOZORDER = 0x0004;
     public const uint SWP_NOACTIVATE = 0x0010;
@@ -64,6 +65,7 @@ internal static class Native
     public const int DWMWA_TRANSITIONS_FORCEDISABLED = 3;
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
     public const int DWMWA_CLOAKED = 14;
+    public const int DWMWA_VISIBLE_FRAME_BORDER_THICKNESS = 37;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
     public const uint ASFW_ANY = 0xFFFFFFFF;
     public const int VK_LBUTTON = 0x01;
@@ -231,6 +233,19 @@ internal static class Native
 
     [DllImport("kernel32.dll", SetLastError = true)]
     public static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
+
+    public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    public const uint SYNCHRONIZE = 0x00100000;
+    public const uint WAIT_OBJECT_0 = 0;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, uint processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool QueryFullProcessImageName(Microsoft.Win32.SafeHandles.SafeProcessHandle process, uint flags, StringBuilder path, ref int size);
+
+    [DllImport("kernel32.dll")]
+    public static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeProcessHandle handle, uint milliseconds);
 
     [DllImport("dcomp.dll")]
     public static extern uint DCompositionWaitForCompositorClock(uint count, IntPtr handles, uint timeoutInMs);

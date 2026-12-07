@@ -35,7 +35,7 @@ internal readonly record struct Palette(
         Color Text(float toForeground, float toInk) => foreground.IsEmpty ? Blend(background, ink, toInk) : Blend(background, foreground, toForeground);
         var hoverFill = hints.TabHover.IsEmpty ? Fill(0.25f, 0.05f) : Over(background, hints.TabHover);
         var card = hints.Card.IsEmpty ? Blend(background, ink, 0.07f) : hints.Card;
-        var cardFill = Blend(background, Color.FromArgb(255, card), card.A / 255f * hints.GlassOpacity / 100f);
+        var cardFill = Blend(background, Color.FromArgb(255, card), card.A / 255f * hints.EffectiveGlass / 100f);
         var cardText = hints.CardText.IsEmpty ? Text(1.00f, 0.92f) : Over(cardFill, hints.CardText);
         var cardBorder = hints.CardBorder.IsEmpty ? Blend(cardFill, cardText, 0.2f) : Over(cardFill, hints.CardBorder);
         return new Palette(

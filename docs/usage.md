@@ -83,7 +83,8 @@ that do not match:
 ## Extension settings
 
 - `vscodeTabs.executable` — path to a custom `vscode-tabs.exe`. Leave empty (the
-  default) to use the copy bundled with the extension.
+  default) to use the copy bundled with the extension. Only user settings can
+  set it. A value in workspace or folder settings is ignored.
 
 ## Keyboard shortcuts
 

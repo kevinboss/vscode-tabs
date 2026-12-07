@@ -34,11 +34,27 @@ function activate(context) {
     vscode.commands.registerCommand('vscodeTabs.previousTab', () =>
       send('previous', 'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup')),
     vscode.window.onDidChangeActiveColorTheme(reportTheme),
+    vscode.workspace.onDidChangeWorkspaceFolders(reportTheme),
+    vscode.workspace.onDidChangeTextDocument(() => reportPrompt()),
+    vscode.workspace.onDidSaveTextDocument(() => reportPrompt()),
+    vscode.workspace.onDidCloseTextDocument(() => reportPrompt()),
+    vscode.workspace.onDidChangeNotebookDocument(() => reportPrompt()),
+    vscode.workspace.onDidSaveNotebookDocument(() => reportPrompt()),
+    vscode.workspace.onDidCloseNotebookDocument(() => reportPrompt()),
     vscode.workspace.onDidChangeConfiguration((event) => {
       if (['workbench.colorCustomizations', 'workbench.hover.delay', 'workbench.modernUIFrostedGlass',
-        'workbench.modernUIFrostedGlassOpacity', 'workbench.reduceTransparency', 'workbench.experimental.modernUI']
+        'workbench.modernUIFrostedGlassOpacity', 'workbench.reduceTransparency', 'workbench.experimental.modernUI',
+        'workbench.sizeCustomizations', 'window.density.layout', 'window.commandCenter', 'window.zoomLevel',
+        'workbench.layoutControl.enabled', 'workbench.layoutControl.type']
         .some((section) => event.affectsConfiguration(section))) {
         reportTheme();
+      }
+      if (event.affectsConfiguration('window.dialogStyle') || event.affectsConfiguration('files.hotExit')) {
+        reportPrompt();
+      }
+      if (event.affectsConfiguration('window.titleSeparator') && listener.socket && !listener.socket.connecting
+        && !listener.socket.destroyed) {
+        listener.socket.write(`${titleLine()}\n`);
       }
     }),
   );
@@ -50,12 +66,14 @@ function activate(context) {
   if (!fs.existsSync(executable)) {
     return;
   }
-  spawn(executable, [], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+  const helper = spawn(executable, [], { detached: true, stdio: 'ignore', windowsHide: true });
+  helper.on('error', (error) => vscode.window.showWarningMessage(`Window Tabs could not start its helper: ${error.message}`));
+  helper.unref();
 }
 
 const pipeName = () => `\\\\.\\pipe\\vscode-tabs-${os.userInfo().username}`;
 
-const listener = { socket: undefined, timer: undefined, delay: 1000, stopped: false };
+const listener = { socket: undefined, timer: undefined, delay: 125, stopped: false, prompt: false };
 
 function listen() {
   if (listener.stopped) {
@@ -66,7 +84,10 @@ function listen() {
   let buffer = '';
   listener.socket = socket;
   socket.setEncoding('utf8');
-  socket.on('connect', () => socket.write(`listen\n${themeLine()}\n`));
+  socket.on('connect', () => {
+    listener.prompt = willPrompt();
+    socket.write(`listen\n${folderLine()}\n${titleLine()}\n${themeLine()}\nprompt ${listener.prompt ? 1 : 0}\n`);
+  });
   socket.on('data', (chunk) => {
     buffer += chunk;
     let end;
@@ -80,19 +101,22 @@ function listen() {
     if (listener.stopped) {
       return;
     }
-    listener.delay = Date.now() - openedAt > 10000 ? 1000 : Math.min(listener.delay * 2, 30000);
+    listener.delay = Date.now() - openedAt > 10000 ? 125 : Math.min(listener.delay * 2, 30000);
     listener.timer = setTimeout(listen, listener.delay);
   });
 }
 
 function answer(socket, line) {
+  if (/^go \d+$/.test(line)) {
+    vscode.commands.executeCommand('workbench.action.newWindow');
+    return;
+  }
   const any = /^new-window-any (\d+)$/.exec(line);
   const request = any ?? /^new-window (\d+) ?(.*)$/.exec(line);
   if (!request || (!any && !ownsWindow(request[2]))) {
     return;
   }
-  socket.write(`accepted ${request[1]}\n`);
-  vscode.commands.executeCommand('workbench.action.newWindow');
+  socket.write(`claim ${request[1]}\n`);
 }
 
 function ownsWindow(folder) {
@@ -107,9 +131,36 @@ function ownsWindow(folder) {
 
 function reportTheme() {
   if (listener.socket && !listener.socket.connecting && !listener.socket.destroyed) {
-    listener.socket.write(`${themeLine()}\n`);
+    listener.socket.write(`${folderLine()}\n${themeLine()}\n`);
   }
   send('theme');
+}
+
+function reportPrompt() {
+  const prompt = willPrompt();
+  if (prompt === listener.prompt || !listener.socket || listener.socket.connecting || listener.socket.destroyed) {
+    return;
+  }
+  listener.prompt = prompt;
+  listener.socket.write(`prompt ${prompt ? 1 : 0}\n`);
+}
+
+function willPrompt() {
+  const custom = vscode.workspace.getConfiguration('window').get('dialogStyle') === 'custom';
+  const hotExitOff = vscode.workspace.getConfiguration('files').get('hotExit') === 'off';
+  const dirty = vscode.workspace.textDocuments.some((document) => document.isDirty)
+    || vscode.workspace.notebookDocuments.some((notebook) => notebook.isDirty);
+  return custom && hotExitOff && dirty;
+}
+
+function titleLine() {
+  const separator = vscode.workspace.getConfiguration('window').get('titleSeparator');
+  return `title ${vscode.env.appName}\t${typeof separator === 'string' && separator ? separator : ' - '}`;
+}
+
+function folderLine() {
+  const uri = vscode.workspace.workspaceFile ?? vscode.workspace.workspaceFolders?.[0]?.uri;
+  return `folder ${uri?.scheme === 'file' ? uri.fsPath : ''}`;
 }
 
 const { Light, Dark, HighContrast, HighContrastLight } = vscode.ColorThemeKind;
@@ -123,14 +174,33 @@ const defaultColors = {
 
 function themeLine() {
   const hover = vscode.workspace.getConfiguration('workbench').get('hover.delay');
-  const fields = { delay: Number.isFinite(hover) ? Math.round(hover) : '', glass: glassOpacity(), ...themeHoverColors() };
+  const fields = {
+    delay: Number.isFinite(hover) ? Math.round(hover) : '',
+    glass: glassOpacity(),
+    glassAuto: vscode.workspace.getConfiguration('workbench').get('reduceTransparency') === 'auto' ? 1 : 0,
+    gap: panelSpacing(),
+    titleBar: vscode.workspace.getConfiguration('window').get('commandCenter') === true ? 35 : 30,
+    ...themeHoverColors(),
+  };
   return `theme ${Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(' ')}`;
+}
+
+function panelSpacing() {
+  const workbench = vscode.workspace.getConfiguration('workbench');
+  if (workbench.get('experimental.modernUI') !== true
+    || vscode.workspace.getConfiguration('window').get('density.layout') === 'compact') {
+    return 0;
+  }
+  const spacing = workbench.get('sizeCustomizations')?.['panels.spacing'];
+  return Number.isInteger(spacing) && spacing >= 0 && spacing <= 16 ? spacing : 4;
 }
 
 function glassOpacity() {
   const workbench = vscode.workspace.getConfiguration('workbench');
-  const enabled = workbench.get('experimental.modernUI') !== false && workbench.get('modernUIFrostedGlass') !== false
-    && workbench.get('reduceTransparency') !== 'on' && workbench.get('reduceTransparency') !== true;
+  const kind = vscode.window.activeColorTheme.kind;
+  const enabled = workbench.get('experimental.modernUI') === true && workbench.get('modernUIFrostedGlass') === true
+    && workbench.get('reduceTransparency') !== 'on' && workbench.get('reduceTransparency') !== true
+    && kind !== HighContrast && kind !== HighContrastLight;
   const opacity = workbench.get('modernUIFrostedGlassOpacity');
   return enabled ? Math.min(100, Math.max(50, Number.isFinite(opacity) ? opacity : 80)) : 100;
 }

@@ -4,6 +4,37 @@ All notable changes to the Window Tabs extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Tabs follow VS Code's zoom. Zooming a window in or out scales its tabs with it within about half a second, and every layout button at the right end of the title bar stays visible.
+- The gap between tabs follows VS Code's panel spacing (`panels.spacing` in `workbench.sizeCustomizations`) and closes up in compact density.
+
+### Changed
+- Each window takes its hover colours and spacing from its own workspace, so windows with different themes or workspace settings no longer share one look.
+- The tab bar remembers the last theme details it received, so right after VS Code starts the first tabs already have the right hover colour and spacing.
+- The hover card turns opaque in the same cases as VS Code's own hovers, such as high-contrast themes and reduced transparency. With `workbench.reduceTransparency` set to `auto`, it also follows the Windows transparency effects setting.
+- The saved tab order moved to a new file, so the order of your tabs starts fresh once after this update.
+
+### Fixed
+- Moving an editor into a new window no longer turns that window into a tab.
+- A tab dragged out into its own window shows your theme's colours from the first frame instead of a dark bar.
+- Switching between windows with different zoom levels sizes the tab bar right away instead of after a moment.
+- On a window that is not maximized, the tabs sit centred between the top edge and the bottom of the title bar.
+- One click on + opens exactly one window, even when VS Code answers slowly.
+- A VS Code window that stops responding no longer freezes the tab bar.
+- With `window.dialogStyle` set to `custom`, the save prompt of a window you close is visible right away, both when you close its tab and when you close the whole group.
+- Dropping a dragged tab where another app covers a group's tab bar opens the tab as its own window instead of moving it into the hidden group.
+- Folder names that contain " - " and a custom `window.titleSeparator` no longer break tab labels or the saved tab order. Folders on network shares (UNC paths) are recognised too.
+- A tab order file held open by another program, such as a virus scanner, no longer shuts the tab bar down.
+- The tab bar keeps working after an error in its connection to VS Code. Before, `Ctrl+Tab` and the + button could stop working for good.
+- After a long session, windows of other apps are no longer mistaken for VS Code windows when Windows reuses a process ID.
+- An update no longer leaves inactive tabs hidden off screen when the previous version is slow to hand over.
+- When the helper cannot start, VS Code shows a warning with the reason instead of an error in the extension host.
+
+### Security
+- `vscodeTabs.executable` is only read from user settings. A value in a workspace's or folder's settings is ignored, so opening a repository can no longer choose which program the extension starts.
+
 ## [0.12.0] - 2026-12-02
 
 ### Changed

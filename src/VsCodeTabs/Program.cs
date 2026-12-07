@@ -51,7 +51,12 @@ internal static class Program
                 return false;
             try
             {
-                return mutex.WaitOne(TimeSpan.FromSeconds(5));
+                while (!mutex.WaitOne(TimeSpan.FromSeconds(5)))
+                {
+                    if (running.All(HasExited))
+                        return mutex.WaitOne(0);
+                }
+                return true;
             }
             catch (AbandonedMutexException)
             {
@@ -62,6 +67,18 @@ internal static class Program
         {
             foreach (var process in running)
                 process.Dispose();
+        }
+    }
+
+    static bool HasExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+        {
+            return false;
         }
     }
 
@@ -91,14 +108,19 @@ internal static class Program
     {
         try
         {
-            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vscode-tabs");
-            Directory.CreateDirectory(directory);
-            File.AppendAllText(Path.Combine(directory, "error.log"), $"{DateTime.Now:O} {exception}{Environment.NewLine}");
+            Log(exception);
         }
         finally
         {
             manager.RestoreAll();
             Application.Exit();
         }
+    }
+
+    public static void Log(Exception? exception)
+    {
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vscode-tabs");
+        Directory.CreateDirectory(directory);
+        File.AppendAllText(Path.Combine(directory, "error.log"), $"{DateTime.Now:O} {exception}{Environment.NewLine}");
     }
 }

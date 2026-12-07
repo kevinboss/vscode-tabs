@@ -1,6 +1,6 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace VsCodeTabs;
 
@@ -8,7 +8,7 @@ internal readonly record struct FrameMargins(int Left, int Top, int Right, int B
 
 internal static class Win
 {
-    static readonly Dictionary<uint, string?> processPaths = [];
+    static readonly Dictionary<uint, (SafeProcessHandle Handle, string? Path)> processPaths = [];
     static readonly Dictionary<IntPtr, FrameMargins> margins = [];
     static FrameMargins lastMargins;
 
@@ -59,24 +59,44 @@ internal static class Win
     public static string? ProcessPath(IntPtr hwnd)
     {
         Native.GetWindowThreadProcessId(hwnd, out var processId);
-        if (processPaths.TryGetValue(processId, out var path))
-            return path;
-        path = ProcessPathOf(processId);
-        processPaths[processId] = path;
+        if (processPaths.TryGetValue(processId, out var known))
+        {
+            if (Native.WaitForSingleObject(known.Handle, 0) != Native.WAIT_OBJECT_0)
+                return known.Path;
+            known.Handle.Dispose();
+            processPaths.Remove(processId);
+        }
+        var handle = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION | Native.SYNCHRONIZE, false, processId);
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            return null;
+        }
+        var path = ImagePath(handle);
+        processPaths[processId] = (handle, path);
         return path;
+    }
+
+    public static void ForgetExitedProcesses()
+    {
+        foreach (var (processId, known) in processPaths.Where(entry => Native.WaitForSingleObject(entry.Value.Handle, 0) == Native.WAIT_OBJECT_0).ToList())
+        {
+            known.Handle.Dispose();
+            processPaths.Remove(processId);
+        }
     }
 
     public static string? ProcessPathOf(uint processId)
     {
-        try
-        {
-            using var process = Process.GetProcessById((int)processId);
-            return process.MainModule?.FileName;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
+        using var handle = Native.OpenProcess(Native.PROCESS_QUERY_LIMITED_INFORMATION, false, processId);
+        return handle.IsInvalid ? null : ImagePath(handle);
+    }
+
+    static string? ImagePath(SafeProcessHandle handle)
+    {
+        var size = 1024;
+        var buffer = new StringBuilder(size);
+        return Native.QueryFullProcessImageName(handle, 0, buffer, ref size) ? buffer.ToString(0, size) : null;
     }
 
     public static string Title(IntPtr hwnd)
@@ -88,6 +108,11 @@ internal static class Win
 
     public static bool IsCloaked(IntPtr hwnd) =>
         Native.DwmGetWindowAttribute(hwnd, Native.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0;
+
+    public static int TopBorder(IntPtr hwnd) =>
+        Native.IsZoomed(hwnd) ? 0
+        : Native.DwmGetWindowAttribute(hwnd, Native.DWMWA_VISIBLE_FRAME_BORDER_THICKNESS, out int thickness, sizeof(int)) == 0 ? thickness
+        : 1;
 
     public static float Scale(IntPtr hwnd)
     {

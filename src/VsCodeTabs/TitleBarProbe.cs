@@ -5,14 +5,14 @@ namespace VsCodeTabs;
 
 internal readonly record struct TitleColors(Color Background, Color Foreground, Color Edge);
 
-internal readonly record struct TitleBar(int Top, int Height, int LeftInset, int RightInset, TitleColors Colors);
+internal readonly record struct TitleBar(int Top, int Height, int LeftInset, int RightInset, TitleColors Colors, bool TextBeforeButtons = false);
 
 internal static class TitleBarProbe
 {
     const int Tolerance = 30;
     const int ButtonGapDip = 60;
 
-    public static TitleBar? Measure(IntPtr hwnd, Rectangle visible, float scale, Rectangle exclude)
+    public static TitleBar? Measure(IntPtr hwnd, Rectangle visible, float scale, Rectangle exclude, int textHeight = 0)
     {
         int S(int value) => (int)Math.Round(value * scale);
 
@@ -21,7 +21,7 @@ internal static class TitleBarProbe
         var originX = visible.Left - outer.Left;
         var originY = visible.Top - outer.Top;
         var width = visible.Width;
-        var height = Math.Min(S(80), visible.Height);
+        var height = Math.Min(S(160), visible.Height);
         if (outer.Width <= 0 || outer.Height <= 0 || width <= S(200) || originX < 0 || originY < 0
             || originX + width > outer.Width || originY + height > outer.Height)
             return null;
@@ -53,16 +53,20 @@ internal static class TitleBarProbe
             return y;
         }).ToList());
 
-        var heights = candidates.Select(x =>
+        var bottom = top + (CaptionHeight(At, width, height, top, S, IsBackground) ?? 0);
+        if (bottom == top)
         {
-            var y = probeRow;
-            while (y + 1 < height && IsBackground(At(x, y + 1)))
-                y++;
-            return y + 1 - top;
-        }).Where(span => span >= S(16) && span <= S(60)).ToList();
-        if (heights.Count == 0)
-            return null;
-        var bottom = top + Mode(heights);
+            var heights = candidates.Select(x =>
+            {
+                var y = probeRow;
+                while (y + 1 < height && IsBackground(At(x, y + 1)))
+                    y++;
+                return y + 1 - top;
+            }).Where(span => span >= S(16) && span <= S(60)).ToList();
+            if (heights.Count == 0)
+                return null;
+            bottom = top + Mode(heights);
+        }
 
         var occupied = new bool[width];
         foreach (var x in columns)
@@ -86,20 +90,7 @@ internal static class TitleBarProbe
             }
         }
 
-        var rightStart = width;
-        gap = 0;
-        for (var x = width - 1; x >= width / 2 && gap <= S(ButtonGapDip); x--)
-        {
-            if (occupied[x])
-            {
-                rightStart = x;
-                gap = 0;
-            }
-            else
-            {
-                gap++;
-            }
-        }
+        var (rightStart, textSeen) = ButtonsStart(occupied, width, bottom - top, excludedRight, S);
 
         if (leftEnd == 0 || rightStart == width)
             return null;
@@ -119,8 +110,96 @@ internal static class TitleBarProbe
             foreground = Color.FromArgb(Mode(glyphs.Where(pixel => Distance(pixel, background) * 4 >= strongest * 3).ToList()));
         }
 
-        return new TitleBar(top, bottom - top, leftEnd + S(8), width - rightStart + S(ButtonGapDip) + S(8),
-            new TitleColors(Color.FromArgb(background), foreground, edge));
+        var coverText = textSeen || textHeight == bottom - top;
+        var margin = coverText ? S(8) : Math.Max(S(ButtonGapDip) + S(8), (bottom - top) * 4 / 3);
+        return new TitleBar(top, bottom - top, leftEnd + S(8), width - rightStart + margin,
+            new TitleColors(Color.FromArgb(background), foreground, edge), textSeen);
+    }
+
+    internal static (int Start, bool TextSeen) ButtonsStart(bool[] occupied, int width, int barHeight, int stripEdge, Func<int, int> s)
+    {
+        var hole = Math.Max(s(4), barHeight / 6);
+        var textWidth = barHeight * 3 / 2;
+        var limit = Math.Max(width / 2, stripEdge);
+        var start = width;
+        var x = width - 1;
+        while (x >= limit)
+        {
+            var gapStart = x;
+            while (x >= limit && !occupied[x])
+                x--;
+            if (x < limit || gapStart - x > s(ButtonGapDip))
+                break;
+            var end = x;
+            var left = x;
+            var empty = 0;
+            var runs = 1;
+            while (x >= limit && empty <= hole)
+            {
+                if (occupied[x])
+                {
+                    if (empty > 0)
+                        runs++;
+                    left = x;
+                    empty = 0;
+                }
+                else
+                {
+                    empty++;
+                }
+                x--;
+            }
+            var cut = x < limit && (limit == stripEdge ? occupied[limit] : empty <= hole);
+            var clusterWidth = end - left + 1;
+            if (clusterWidth > textWidth || (cut && runs >= 3 && clusterWidth > barHeight / 3))
+                return (start, true);
+            if (cut)
+                break;
+            start = left;
+            x = left - 1;
+        }
+        return (start, false);
+    }
+
+    public static int? ScreenCaption(Rectangle window, int top, float scale, Color background)
+    {
+        int S(int value) => (int)Math.Round(value * scale);
+        var region = new Rectangle(window.Right - S(28), window.Top, S(28), Math.Min(S(160), window.Height));
+        if (region.Width <= 0 || region.Height <= 0)
+            return null;
+        using var bitmap = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppRgb);
+        using (var graphics = Graphics.FromImage(bitmap))
+            graphics.CopyFromScreen(region.Location, Point.Empty, region.Size);
+        var pixels = Pixels(bitmap, new Rectangle(Point.Empty, region.Size));
+        var reference = background.ToArgb();
+        return CaptionHeight((x, y) => pixels[y * region.Width + x], region.Width, region.Height, top, S,
+            pixel => Distance(pixel, reference) <= Tolerance);
+    }
+
+    internal static int? CaptionHeight(Func<int, int, int> at, int width, int height, int top, Func<int, int> s, Func<int, bool> isBackground)
+    {
+        bool HasGlyph(int y)
+        {
+            for (var x = width - s(28); x < width - s(18); x++)
+            {
+                if (x >= 0 && !isBackground(at(x, y)))
+                    return true;
+            }
+            return false;
+        }
+
+        var glyphTop = top + s(3);
+        if (glyphTop >= height || HasGlyph(glyphTop))
+            return null;
+        while (glyphTop < height && !HasGlyph(glyphTop))
+            glyphTop++;
+        var glyphBottom = glyphTop;
+        while (glyphBottom + 1 < height && HasGlyph(glyphBottom + 1))
+            glyphBottom++;
+        if (glyphTop >= height || glyphBottom - glyphTop > s(16))
+            return null;
+        var caption = glyphTop + glyphBottom + 1 - 2 * top;
+        return caption >= s(16) && top + caption <= height ? caption : null;
     }
 
     static int[]? Capture(IntPtr hwnd, Size size, Rectangle region)
@@ -139,7 +218,11 @@ internal static class TitleBarProbe
                 graphics.ReleaseHdc(dc);
             }
         }
+        return Pixels(bitmap, region);
+    }
 
+    static int[] Pixels(Bitmap bitmap, Rectangle region)
+    {
         var data = bitmap.LockBits(region, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
         try
         {

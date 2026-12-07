@@ -70,6 +70,7 @@
         "vscodeTabs.executable": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "description": "Path to vscode-tabs.exe. Empty uses the copy bundled with the extension."
         }
       }

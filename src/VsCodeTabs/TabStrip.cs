@@ -18,6 +18,7 @@ internal sealed class TabStrip : Form, IAnimated
     readonly List<(IntPtr Hwnd, Rectangle Tab, Rectangle Close, TabLabel Label)> layout = [];
     Palette palette = Palette.From(Color.FromArgb(0x18, 0x18, 0x18), Color.Empty, Color.Empty, ThemeHints.Default);
     int hoverDelay = ThemeHints.Default.HoverDelay;
+    int tabGap = ThemeHints.Default.TabGap;
     IntPtr cardTab;
     IntPtr cardBlocked;
     long cardHiddenAt = long.MinValue / 2;
@@ -35,6 +36,7 @@ internal sealed class TabStrip : Form, IAnimated
     IntPtr owner;
     Rectangle placed;
     int iconArea;
+    int topInset;
     Icon? appIcon;
     (string Path, int Size) appIconKey;
     bool motion = true;
@@ -156,7 +158,16 @@ internal sealed class TabStrip : Form, IAnimated
         get
         {
             var bounds = ScreenBounds;
-            return bounds.IsEmpty ? bounds : Rectangle.FromLTRB(bounds.Left + iconArea, bounds.Top, bounds.Right, bounds.Bottom);
+            return bounds.IsEmpty ? bounds : Rectangle.FromLTRB(bounds.Left + TabStart, bounds.Top, bounds.Right, bounds.Bottom);
+        }
+    }
+
+    int TabStart
+    {
+        get
+        {
+            var margin = (S(AppIconSlotDip) - S(AppIconDip)) / 2;
+            return margin + S(AppIconDip) + margin;
         }
     }
 
@@ -186,12 +197,14 @@ internal sealed class TabStrip : Form, IAnimated
 
     public IntPtr AttachedTo => owner;
 
-    public void Mirror(TabStrip source, IntPtr parent)
+    public void Mirror(TabStrip source, IntPtr parent, TitleBar from, TitleBar to, float newScale)
     {
-        SetScale(source.scale);
-        iconArea = source.iconArea;
+        SetScale(newScale);
+        iconArea = source.iconArea + to.LeftInset - from.LeftInset;
+        topInset = source.topInset;
         placed = source.placed;
         hoverDelay = source.hoverDelay;
+        tabGap = source.tabGap;
         if (palette != source.palette)
         {
             palette = source.palette;
@@ -202,7 +215,9 @@ internal sealed class TabStrip : Form, IAnimated
         var bounds = rect.ToRectangle();
         var origin = bounds.Location;
         Native.ScreenToClient(source.owner, ref origin);
-        Native.SetWindowPos(Handle, Native.HWND_TOP, origin.X, origin.Y, bounds.Width, bounds.Height,
+        var width = Math.Max(0, bounds.Width - to.RightInset + from.RightInset);
+        var height = Math.Max(0, bounds.Height + to.Height - from.Height);
+        Native.SetWindowPos(Handle, Native.HWND_TOP, origin.X, origin.Y + to.Top - from.Top, width, height,
             Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
         Invalidate();
         Update();
@@ -215,9 +230,10 @@ internal sealed class TabStrip : Form, IAnimated
         scale = newScale;
     }
 
-    public void Place(Rectangle bounds, float newScale, int newIconArea)
+    public void Place(Rectangle bounds, float newScale, int newIconArea, int newTopInset)
     {
         iconArea = newIconArea;
+        topInset = newTopInset;
         SetScale(newScale);
         placed = bounds;
         if (owner != IntPtr.Zero)
@@ -242,7 +258,7 @@ internal sealed class TabStrip : Form, IAnimated
         }
         if (IsHandleCreated && Native.GetParent(Handle) == owner)
             return;
-        Place(placed, scale, iconArea);
+        Place(placed, scale, iconArea, topInset);
     }
 
     public void HideStrip()
@@ -260,9 +276,10 @@ internal sealed class TabStrip : Form, IAnimated
     {
         hoverDelay = hints.HoverDelay;
         var next = Palette.From(colors.Background, colors.Foreground, colors.Edge, hints);
-        if (next == palette)
+        if (next == palette && hints.TabGap == tabGap)
             return;
         palette = next;
+        tabGap = hints.TabGap;
         BackColor = colors.Background;
         Invalidate();
     }
@@ -300,7 +317,8 @@ internal sealed class TabStrip : Form, IAnimated
                     continue;
                 var x = (layout[i].Tab.Right + layout[i + 1].Tab.Left) / 2;
                 var height = S(16);
-                graphics.FillRectangle(separator, x, (ClientSize.Height - height) / 2, Math.Max(1, S(1)), height);
+                var tab = layout[i].Tab;
+                graphics.FillRectangle(separator, x, tab.Top + (tab.Height - height) / 2, Math.Max(1, S(1)), height);
             }
         }
 
@@ -551,16 +569,18 @@ internal sealed class TabStrip : Form, IAnimated
         var tabs = group.PendingCount > 0
             ? group.Tabs.Concat(Enumerable.Range(0, group.PendingCount).Select(TabGroup.Placeholder)).ToList()
             : group.Tabs;
-        var height = Math.Min(S(24), ClientSize.Height - S(4));
-        var top = (ClientSize.Height - height) / 2;
-        var gap = S(2);
+        var area = ClientSize.Height - topInset;
+        var height = Math.Min(S(24), area - S(4));
+        if ((area - height) % 2 != 0)
+            height--;
+        var top = topInset + (area - height) / 2;
+        var gap = S(tabGap);
         var closeSize = S(18);
         var plusSize = S(22);
         var labels = tabs.Select(hwnd => TitleParser.Label(TabGroup.IsPlaceholder(hwnd) ? "Visual Studio Code" : Win.Title(hwnd))).ToList();
         var widths = labels.Select(TabWidth).ToList();
 
-        var iconMargin = (S(AppIconSlotDip) - S(AppIconDip)) / 2;
-        var x = iconMargin + S(AppIconDip) + iconMargin;
+        var x = TabStart;
         var available = Math.Max(0, ClientSize.Width - x - plusSize - S(8) - gap * tabs.Count);
         if (widths.Count > 0 && widths.Sum() > available)
             widths = Enumerable.Repeat(available / widths.Count, widths.Count).ToList();
@@ -575,7 +595,7 @@ internal sealed class TabStrip : Form, IAnimated
             x += width + (int)Math.Round(gap * progress);
         }
 
-        plus = new Rectangle(x + S(4), (ClientSize.Height - plusSize) / 2, plusSize, plusSize);
+        plus = new Rectangle(x + S(4), top + (height - plusSize) / 2, plusSize, plusSize);
     }
 
     void DrawAppIcon(Graphics graphics)

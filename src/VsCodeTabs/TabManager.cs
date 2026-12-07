@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
 namespace VsCodeTabs;
 
 internal sealed class TabManager : IDisposable
@@ -7,7 +10,7 @@ internal sealed class TabManager : IDisposable
     const int GrabLimitDip = 100;
     const int NewWindowQuietMilliseconds = 15000;
 
-    static readonly string StateDirectory = Path.Combine(
+    static readonly string DefaultStateDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vscode-tabs");
 
     readonly List<TabGroup> groups = [];
@@ -16,10 +19,14 @@ internal sealed class TabManager : IDisposable
     readonly Dictionary<(IntPtr Hwnd, bool Focused), TitleColors> titleColors = [];
     readonly Dictionary<bool, TitleColors> lastTitleColors = [];
     readonly Dictionary<string, ThemeHints> themeHints = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<object, Host> hosts = [];
+    readonly Dictionary<object, TitleFormat> titleFormats = [];
+    readonly HashSet<IntPtr> auxiliary = [];
     readonly Native.WinEventProc proc;
     readonly System.Windows.Forms.Timer pruneTimer = new() { Interval = 1000 };
     readonly System.Windows.Forms.Timer dragTimer = new() { Interval = 10 };
-    readonly string orderPath = Path.Combine(StateDirectory, "order.txt");
+    readonly string stateDirectory;
+    readonly string statePath;
 
     SynchronizationContext? context;
     List<string> savedOrder = [];
@@ -37,14 +44,36 @@ internal sealed class TabManager : IDisposable
     bool drainPosted;
     bool handingOver;
 
-    public TabManager()
+    public TabManager(string? stateDirectory = null)
     {
+        this.stateDirectory = stateDirectory ?? DefaultStateDirectory;
+        statePath = Path.Combine(this.stateDirectory, "state.json");
         proc = OnWinEvent;
         pruneTimer.Tick += (_, _) => Prune();
         dragTimer.Tick += (_, _) => DragTick();
     }
 
-    public Dictionary<bool, TitleBar> TitleBars { get; } = [];
+    readonly Dictionary<(IntPtr Hwnd, bool Zoomed, float Scale), TitleBar> titleBars = [];
+    readonly Dictionary<(bool Zoomed, float Scale), TitleBar> lastTitleBars = [];
+    readonly Dictionary<(IntPtr Hwnd, bool Zoomed, float Scale), int> textHeights = [];
+
+    public int TextHeight(IntPtr hwnd, bool zoomed, float scale) => textHeights.GetValueOrDefault((hwnd, zoomed, scale));
+
+    public void MarkText(IntPtr hwnd, bool zoomed, float scale, int height) => textHeights[(hwnd, zoomed, scale)] = height;
+
+    public TitleBar? KnownBar(IntPtr hwnd, bool zoomed, float scale) =>
+        titleBars.TryGetValue((hwnd, zoomed, scale), out var bar) ? bar
+        : lastTitleBars.TryGetValue((zoomed, scale), out bar) ? bar
+        : null;
+
+    public bool RememberBar(IntPtr hwnd, bool zoomed, float scale, TitleBar bar)
+    {
+        lastTitleBars[(zoomed, scale)] = bar;
+        if (titleBars.TryGetValue((hwnd, zoomed, scale), out var known) && known == bar)
+            return false;
+        titleBars[(hwnd, zoomed, scale)] = bar;
+        return true;
+    }
 
     public void RememberColors(IntPtr hwnd, bool focused, TitleColors colors)
     {
@@ -57,21 +86,131 @@ internal sealed class TabManager : IDisposable
     public void ThemeChanged()
     {
         ForgetColors();
+        textHeights.Clear();
         foreach (var group in groups)
             group.ScheduleMeasure();
     }
 
-    public void SetThemeHints(string executable, ThemeHints hints)
+    public void SetThemeHints(object host, string executable, ThemeHints hints)
     {
-        if (themeHints.TryGetValue(executable, out var known) && known == hints)
-            return;
+        var known = hosts.GetValueOrDefault(host);
+        var latest = themeHints.TryGetValue(executable, out var last) && last == hints;
+        hosts[host] = known with { Executable = executable, Hints = hints };
         themeHints[executable] = hints;
+        if (!latest)
+            SaveState();
+        if (known.Hints != hints || !latest)
+            RefreshHints();
+    }
+
+    internal void LoadState()
+    {
+        try
+        {
+            if (!File.Exists(statePath) || JsonNode.Parse(File.ReadAllText(statePath)) is not JsonObject state)
+                return;
+            if (state["order"] is JsonArray order)
+                savedOrder = order.Select(entry => entry?.GetValue<string>()).OfType<string>().ToList();
+            if (state["themeHints"] is JsonObject hints)
+            {
+                foreach (var (executable, fields) in hints)
+                {
+                    if (fields?.GetValue<string>() is { } text)
+                        themeHints[executable] = ThemeHints.Parse(text);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException
+            or InvalidOperationException or FormatException)
+        {
+        }
+    }
+
+    void SaveState()
+    {
+        var state = new JsonObject
+        {
+            ["order"] = new JsonArray(savedOrder.Select(entry => (JsonNode?)JsonValue.Create(entry)).ToArray()),
+            ["themeHints"] = new JsonObject(themeHints.Select(entry =>
+                KeyValuePair.Create(entry.Key, (JsonNode?)JsonValue.Create(entry.Value.Format())))),
+        };
+        try
+        {
+            Directory.CreateDirectory(stateDirectory);
+            var temporary = statePath + ".tmp";
+            File.WriteAllText(temporary, state.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temporary, statePath, overwrite: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    public void SetHostFolder(object host, string executable, string folder)
+    {
+        var known = hosts.GetValueOrDefault(host);
+        hosts[host] = known with { Executable = executable, Folder = folder.TrimEnd('\\', '/') };
+        if (known.Folder != hosts[host].Folder)
+            RefreshHints();
+    }
+
+    public void SetHostPrompt(object host, string executable, bool prompts)
+    {
+        var known = hosts.GetValueOrDefault(host);
+        hosts[host] = known with { Executable = executable, Prompts = prompts };
+    }
+
+    public void SetHostTitle(object host, TitleFormat format)
+    {
+        if (titleFormats.TryGetValue(host, out var known) && known == format)
+            return;
+        titleFormats[host] = format;
+        ApplyTitleFormats();
+    }
+
+    public void ForgetHost(object host)
+    {
+        hosts.Remove(host);
+        if (titleFormats.Remove(host))
+            ApplyTitleFormats();
+    }
+
+    void ApplyTitleFormats()
+    {
+        TitleParser.UseFormats(titleFormats.Values);
+        foreach (var group in groups)
+            group.Strip.Invalidate();
+    }
+
+    public bool WillPrompt(IntPtr hwnd) => HostOf(hwnd) is { Prompts: true };
+
+    Host? HostOf(IntPtr hwnd)
+    {
+        if (Win.ProcessPath(hwnd) is not { } executable || TitleParser.Folder(Win.Title(hwnd)) is not { } folder)
+            return null;
+        foreach (var host in hosts.Values)
+        {
+            if (string.Equals(host.Executable, executable, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(host.Folder, folder, StringComparison.OrdinalIgnoreCase))
+                return host;
+        }
+        return null;
+    }
+
+    void RefreshHints()
+    {
         foreach (var group in groups)
             group.ShowFocus();
     }
 
-    public ThemeHints Hints(IntPtr hwnd) =>
-        Win.ProcessPath(hwnd) is { } executable && themeHints.TryGetValue(executable, out var hints) ? hints : ThemeHints.Default;
+    public ThemeHints Hints(IntPtr hwnd)
+    {
+        if (Win.ProcessPath(hwnd) is not { } executable)
+            return ThemeHints.Default;
+        if (HostOf(hwnd) is { Hints: { } own })
+            return own;
+        return themeHints.TryGetValue(executable, out var hints) ? hints : ThemeHints.Default;
+    }
 
     void ForgetColors()
     {
@@ -91,7 +230,7 @@ internal sealed class TabManager : IDisposable
         var first = CreateGroup();
         _ = first.Strip.Handle;
         context = new WindowsFormsSynchronizationContext();
-        savedOrder = File.Exists(orderPath) ? File.ReadAllLines(orderPath).ToList() : [];
+        LoadState();
 
         var windows = new List<IntPtr>();
         Native.EnumWindows((hwnd, _) =>
@@ -142,6 +281,16 @@ internal sealed class TabManager : IDisposable
 
     public void MarkFocused(TabGroup group) => focused = group;
 
+    public void MarkAuxiliary(IntPtr hwnd) => auxiliary.Add(hwnd);
+
+    public bool ShowsFolder(IntPtr except, string folder)
+    {
+        var executable = Win.ProcessPath(except);
+        return groups.Any(group => group.Tabs.Any(hwnd => hwnd != except
+            && string.Equals(Win.ProcessPath(hwnd), executable, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(TitleParser.Folder(Win.Title(hwnd)), folder, StringComparison.OrdinalIgnoreCase)));
+    }
+
     public void RestoreAll()
     {
         foreach (var group in groups)
@@ -183,8 +332,7 @@ internal sealed class TabManager : IDisposable
     {
         var current = identities.ToList();
         savedOrder = current.Concat(savedOrder.Except(current)).Distinct().Take(RememberedFolders).ToList();
-        Directory.CreateDirectory(StateDirectory);
-        File.WriteAllLines(orderPath, savedOrder);
+        SaveState();
     }
 
     public void BeginDrag(TabGroup group, IntPtr hwnd, Point grab)
@@ -304,7 +452,7 @@ internal sealed class TabManager : IDisposable
                     focused = ownerGroup;
                     ownerGroup.OnOwnedForeground(owner, hwnd);
                 }
-                else if (Win.IsVsCodeMain(hwnd))
+                else if (Win.IsVsCodeMain(hwnd) && !auxiliary.Contains(hwnd))
                 {
                     focused = Target(hwnd);
                     focused.Activate(hwnd, focus: false);
@@ -319,7 +467,7 @@ internal sealed class TabManager : IDisposable
                 break;
 
             case Native.EVENT_OBJECT_SHOW:
-                if (group is null && Native.IsWindowVisible(hwnd) && Win.IsVsCodeMain(hwnd))
+                if (group is null && Native.IsWindowVisible(hwnd) && Win.IsVsCodeMain(hwnd) && !auxiliary.Contains(hwnd))
                     Target(hwnd).Activate(hwnd, focus: true);
                 break;
 
@@ -365,6 +513,12 @@ internal sealed class TabManager : IDisposable
         }
         foreach (var key in titleColors.Keys.Where(key => !Native.IsWindow(key.Hwnd)).ToList())
             titleColors.Remove(key);
+        auxiliary.RemoveWhere(hwnd => !Native.IsWindow(hwnd));
+        Win.ForgetExitedProcesses();
+        foreach (var key in titleBars.Keys.Where(key => !Native.IsWindow(key.Hwnd)).ToList())
+            titleBars.Remove(key);
+        foreach (var key in textHeights.Keys.Where(key => !Native.IsWindow(key.Hwnd)).ToList())
+            textHeights.Remove(key);
 
         idleSeconds = groups.Sum(group => group.Tabs.Count) == 0 ? idleSeconds + 1 : 0;
         if (idleSeconds >= IdleSecondsBeforeExit)
@@ -456,7 +610,7 @@ internal sealed class TabManager : IDisposable
     void Detach(TabGroup source, Point cursor)
     {
         var scale = Win.Scale(dragWindow);
-        var bar = source.Bar(zoomed: false, scale);
+        var bar = source.Bar(dragWindow, zoomed: false, scale);
         var grabX = bar.LeftInset + Dip(4, scale) + Math.Clamp(dragGrab.X, 0, Dip(GrabLimitDip, scale));
         var grabY = bar.Top + bar.Height / 2;
         var size = source.RestoredSize(dragWindow);
@@ -470,4 +624,6 @@ internal sealed class TabManager : IDisposable
     }
 
     static int Dip(int value, float scale) => (int)Math.Round(value * scale);
+
+    readonly record struct Host(string? Executable, string? Folder, ThemeHints? Hints, bool Prompts);
 }
