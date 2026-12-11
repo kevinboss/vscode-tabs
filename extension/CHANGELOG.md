@@ -4,6 +4,18 @@ All notable changes to the Window Tabs extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- The active tab takes its background and text colour from the theme, like VS Code's own tabs. High-contrast themes keep their outline around it.
+- A hovered tab takes the theme's hover text colour.
+- The + button takes its icon and hover colours from the theme, like the buttons in VS Code's toolbars.
+
+### Fixed
+- After you pick another colour theme, the tabs and the hover card switch to its colours.
+- While you arrow through themes in the theme picker, the tabs follow the theme on screen instead of the one still saved in your settings.
+- Tab labels stay readable when the window loses focus. Inactive tabs take the colour of VS Code's inactive panel tabs, and the folder path next to a name is a slightly faded version of the name's colour.
+
 ## [0.14.0] - 2026-12-07
 
 ### Added

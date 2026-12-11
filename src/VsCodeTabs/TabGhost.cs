@@ -82,7 +82,7 @@ internal sealed class TabGhost : Form
             var nameWidth = LabelText.Width(label.Name, nameSize);
             var detailBounds = Rectangle.FromLTRB(nameBounds.Left + nameWidth + S(6), 0, nameBounds.Right, ClientSize.Height);
             if (detailBounds.Width > S(12))
-                runs.Add(new TextRun(label.Detail, LabelText.DetailSize(scale), detailBounds, palette.DetailText));
+                runs.Add(new TextRun(label.Detail, LabelText.DetailSize(scale), detailBounds, Palette.Detail(palette.ActiveText, palette.Background)));
         }
         LabelText.Draw(graphics, ClientSize, runs);
     }

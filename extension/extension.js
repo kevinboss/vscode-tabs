@@ -42,7 +42,10 @@ function activate(context) {
     vscode.workspace.onDidSaveNotebookDocument(() => reportPrompt()),
     vscode.workspace.onDidCloseNotebookDocument(() => reportPrompt()),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (['workbench.colorCustomizations', 'workbench.hover.delay', 'workbench.modernUIFrostedGlass',
+      if (['workbench.colorTheme', 'workbench.preferredDarkColorTheme', 'workbench.preferredLightColorTheme',
+        'workbench.preferredHighContrastColorTheme', 'workbench.preferredHighContrastLightColorTheme',
+        'window.autoDetectColorScheme', 'window.autoDetectHighContrast',
+        'workbench.colorCustomizations', 'workbench.hover.delay', 'workbench.modernUIFrostedGlass',
         'workbench.modernUIFrostedGlassOpacity', 'workbench.reduceTransparency', 'workbench.experimental.modernUI',
         'workbench.sizeCustomizations', 'window.density.layout', 'window.commandCenter', 'window.zoomLevel',
         'workbench.layoutControl.enabled', 'workbench.layoutControl.type']
@@ -167,6 +170,12 @@ const { Light, Dark, HighContrast, HighContrastLight } = vscode.ColorThemeKind;
 
 const defaultColors = {
   'list.hoverBackground': { [Light]: '#f0f0f0', [Dark]: '#2a2d2e', [HighContrast]: '#ffffff1a', [HighContrastLight]: '#0f4a851a' },
+  'list.inactiveSelectionBackground': { [Light]: '#e4e6f1', [Dark]: '#37373d', [HighContrastLight]: '#0f4a851a' },
+  'icon.foreground': { [Light]: '#424242', [Dark]: '#c5c5c5', [HighContrast]: '#ffffff', [HighContrastLight]: '#292929' },
+  'toolbar.hoverBackground': { [Light]: '#b8b8b850', [Dark]: '#5a5d5e50' },
+  'titleBar.activeBackground': { [Light]: '#dddddd', [Dark]: '#3c3c3c', [HighContrast]: '#000000', [HighContrastLight]: '#ffffff' },
+  'panelTitle.activeForeground': { [Light]: '#424242', [Dark]: '#e7e7e7', [HighContrast]: '#ffffff', [HighContrastLight]: '#292929' },
+  focusBorder: { [Light]: '#0090f1', [Dark]: '#007fd4', [HighContrast]: '#f38518', [HighContrastLight]: '#006bbd' },
   'editorWidget.background': { [Light]: '#f3f3f3', [Dark]: '#252526', [HighContrast]: '#0c141f', [HighContrastLight]: '#ffffff' },
   foreground: { [Light]: '#616161', [Dark]: '#cccccc', [HighContrast]: '#ffffff', [HighContrastLight]: '#292929' },
   contrastBorder: { [HighContrast]: '#6fc3df', [HighContrastLight]: '#0f4a85' },
@@ -180,7 +189,7 @@ function themeLine() {
     glassAuto: vscode.workspace.getConfiguration('workbench').get('reduceTransparency') === 'auto' ? 1 : 0,
     gap: panelSpacing(),
     titleBar: vscode.workspace.getConfiguration('window').get('commandCenter') === true ? 35 : 30,
-    ...themeHoverColors(),
+    ...themeChromeColors(),
   };
   return `theme ${Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(' ')}`;
 }
@@ -205,7 +214,7 @@ function glassOpacity() {
   return enabled ? Math.min(100, Math.max(50, Number.isFinite(opacity) ? opacity : 80)) : 100;
 }
 
-function themeHoverColors() {
+function themeChromeColors() {
   try {
     const name = activeThemeName();
     const file = name && themeFile(name);
@@ -228,8 +237,21 @@ function themeHoverColors() {
     const widgetBorder = typeof colors['editorWidget.border'] === 'string'
       ? colors['editorWidget.border']
       : highContrast ? color('contrastBorder') : withAlpha(widgetText, 0.2);
+    const panelText = color('panelTitle.activeForeground');
+    const tabInactiveText = typeof colors['panelTitle.inactiveForeground'] === 'string'
+      ? colors['panelTitle.inactiveForeground']
+      : highContrast ? panelText : withAlpha(panelText, kind === Light ? 0.75 : 0.6);
+    const shellBase = { [Light]: '#f3f3f3', [Dark]: '#252526', [HighContrast]: '#000000', [HighContrastLight]: '#ffffff' }[kind];
     return {
+      bar: opaque(color('titleBar.activeBackground'), shellBase),
+      tabActive: color('modernTab.activeBackground', 'list.inactiveSelectionBackground'),
+      tabActiveBorder: highContrast ? color('contrastActiveBorder', 'focusBorder') : '',
+      tabActiveText: color('modernTab.activeForeground', 'list.inactiveSelectionForeground', 'foreground'),
+      tabInactiveText,
       tabHover: color('modernTab.hoverBackground', 'list.hoverBackground'),
+      tabHoverText: color('modernTab.hoverForeground', 'list.hoverForeground', 'foreground'),
+      icon: color('icon.foreground'),
+      iconHover: color('toolbar.hoverBackground'),
       card: color('editorHoverWidget.background', 'editorWidget.background'),
       cardBorder: typeof colors['editorHoverWidget.border'] === 'string' ? colors['editorHoverWidget.border'] : widgetBorder,
       cardText: color('editorHoverWidget.foreground', 'editorWidget.foreground', 'foreground'),
@@ -237,6 +259,25 @@ function themeHoverColors() {
   } catch {
     return {};
   }
+}
+
+function opaque(color, base) {
+  const channels = (value) => {
+    let hex = value.replace('#', '');
+    if (hex.length <= 4) {
+      hex = [...hex].map((digit) => digit + digit).join('');
+    }
+    return /^[0-9a-f]{6}([0-9a-f]{2})?$/i.test(hex)
+      ? [0, 2, 4, 6].map((at) => (at < hex.length ? parseInt(hex.slice(at, at + 2), 16) : 255))
+      : undefined;
+  };
+  const top = channels(color);
+  const under = channels(base);
+  if (!top || !under) {
+    return '';
+  }
+  const alpha = top[3] / 255;
+  return `#${[0, 1, 2].map((i) => Math.round(under[i] + (top[i] - under[i]) * alpha).toString(16).padStart(2, '0')).join('')}`;
 }
 
 function withAlpha(color, alpha) {

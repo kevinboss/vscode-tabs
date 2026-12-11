@@ -4,7 +4,15 @@ using Microsoft.Win32;
 namespace VsCodeTabs;
 
 internal readonly record struct ThemeHints(
+    Color TitleBar,
+    Color TabActive,
+    Color TabActiveBorder,
+    Color TabActiveText,
+    Color TabInactiveText,
     Color TabHover,
+    Color TabHoverText,
+    Color Icon,
+    Color IconHover,
     Color Card,
     Color CardBorder,
     Color CardText,
@@ -16,12 +24,43 @@ internal readonly record struct ThemeHints(
 {
     const string PersonalizeKey = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
-    public static readonly ThemeHints Default = new(Color.Empty, Color.Empty, Color.Empty, Color.Empty, 100, 500, 4, false, 30);
+    const int MaxTitleBarDistance = 3;
+
+    public static readonly ThemeHints Default = new(
+        Color.Empty, Color.Empty, Color.Empty, Color.Empty, Color.Empty, Color.Empty, Color.Empty, Color.Empty, Color.Empty,
+        Color.Empty, Color.Empty, Color.Empty, 100, 500, 4, false, 30);
+
+    public bool Matches(Color titleBar) => TitleBar.IsEmpty
+        || Math.Abs(TitleBar.R - titleBar.R) + Math.Abs(TitleBar.G - titleBar.G) + Math.Abs(TitleBar.B - titleBar.B) <= MaxTitleBarDistance;
+
+    public ThemeHints WithoutColors() => this with
+    {
+        TitleBar = Color.Empty,
+        TabActive = Color.Empty,
+        TabActiveBorder = Color.Empty,
+        TabActiveText = Color.Empty,
+        TabInactiveText = Color.Empty,
+        TabHover = Color.Empty,
+        TabHoverText = Color.Empty,
+        Icon = Color.Empty,
+        IconHover = Color.Empty,
+        Card = Color.Empty,
+        CardBorder = Color.Empty,
+        CardText = Color.Empty,
+    };
 
     public int EffectiveGlass => GlassAuto && Registry.GetValue(PersonalizeKey, "EnableTransparency", 1) is 0 ? 100 : GlassOpacity;
 
     public string Format() => string.Join(' ',
+        $"bar={FormatColor(TitleBar)}",
+        $"tabActive={FormatColor(TabActive)}",
+        $"tabActiveBorder={FormatColor(TabActiveBorder)}",
+        $"tabActiveText={FormatColor(TabActiveText)}",
+        $"tabInactiveText={FormatColor(TabInactiveText)}",
         $"tabHover={FormatColor(TabHover)}",
+        $"tabHoverText={FormatColor(TabHoverText)}",
+        $"icon={FormatColor(Icon)}",
+        $"iconHover={FormatColor(IconHover)}",
         $"card={FormatColor(Card)}",
         $"cardBorder={FormatColor(CardBorder)}",
         $"cardText={FormatColor(CardText)}",
@@ -42,7 +81,15 @@ internal readonly record struct ThemeHints(
             var value = field[(separator + 1)..];
             hints = field[..separator] switch
             {
+                "bar" => hints with { TitleBar = ParseColor(value) },
+                "tabActive" => hints with { TabActive = ParseColor(value) },
+                "tabActiveBorder" => hints with { TabActiveBorder = ParseColor(value) },
+                "tabActiveText" => hints with { TabActiveText = ParseColor(value) },
+                "tabInactiveText" => hints with { TabInactiveText = ParseColor(value) },
                 "tabHover" => hints with { TabHover = ParseColor(value) },
+                "tabHoverText" => hints with { TabHoverText = ParseColor(value) },
+                "icon" => hints with { Icon = ParseColor(value) },
+                "iconHover" => hints with { IconHover = ParseColor(value) },
                 "card" => hints with { Card = ParseColor(value) },
                 "cardBorder" => hints with { CardBorder = ParseColor(value) },
                 "cardText" => hints with { CardText = ParseColor(value) },

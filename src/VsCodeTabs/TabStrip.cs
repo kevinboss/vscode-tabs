@@ -19,6 +19,8 @@ internal sealed class TabStrip : Form, IAnimated
     Palette palette = Palette.From(Color.FromArgb(0x18, 0x18, 0x18), Color.Empty, Color.Empty, ThemeHints.Default);
     int hoverDelay = ThemeHints.Default.HoverDelay;
     int tabGap = ThemeHints.Default.TabGap;
+    ThemeHints checkedHints = ThemeHints.Default;
+    bool hintsMatch = true;
     IntPtr cardTab;
     IntPtr cardBlocked;
     long cardHiddenAt = long.MinValue / 2;
@@ -272,10 +274,15 @@ internal sealed class TabStrip : Form, IAnimated
             Native.ShowWindow(Handle, Native.SW_HIDE);
     }
 
-    public void ApplyTheme(TitleColors colors, ThemeHints hints)
+    public void ApplyTheme(TitleColors colors, ThemeHints hints, bool focused)
     {
         hoverDelay = hints.HoverDelay;
-        var next = Palette.From(colors.Background, colors.Foreground, colors.Edge, hints);
+        if (focused)
+            hintsMatch = hints.Matches(colors.Background);
+        else if (hints != checkedHints)
+            hintsMatch = true;
+        checkedHints = hints;
+        var next = Palette.From(colors.Background, colors.Foreground, colors.Edge, hintsMatch ? hints : hints.WithoutColors());
         if (next == palette && hints.TabGap == tabGap)
             return;
         palette = next;
@@ -333,7 +340,7 @@ internal sealed class TabStrip : Form, IAnimated
             Color Fade(Color color) => opacity >= 1.0 ? color : Blend(color, palette.Background, opacity);
 
             if (isActive)
-                FillRounded(graphics, palette.Background, tab, Fade(palette.ActiveBorder));
+                FillRounded(graphics, Fade(palette.ActiveBackground), tab, palette.ActiveOutline.IsEmpty ? default : Fade(palette.ActiveOutline));
             else if (isHovered)
                 FillRounded(graphics, Fade(palette.HoverBackground), tab);
             DrawShimmer(graphics, tab, ShimmerIntensity(hwnd, now), now - ShimmerStart(hwnd) - InsertMilliseconds);
@@ -341,27 +348,29 @@ internal sealed class TabStrip : Form, IAnimated
             var textRight = isActive || isHovered ? close.Left - S(4) : tab.Right - S(10);
             var nameBounds = Rectangle.FromLTRB(tab.Left + S(10), tab.Top, textRight, tab.Bottom);
             var nameSize = LabelText.NameSize(scale);
-            runs.Add(new TextRun(label.Name, nameSize, nameBounds, Fade(isActive || isHovered ? palette.ActiveText : palette.InactiveText)));
+            var nameColor = isActive ? palette.ActiveText : isHovered ? palette.HoverText : palette.InactiveText;
+            var fill = isActive ? palette.ActiveBackground : isHovered ? palette.HoverBackground : palette.Background;
+            runs.Add(new TextRun(label.Name, nameSize, nameBounds, Fade(nameColor)));
 
             if (label.Detail.Length > 0)
             {
                 var nameWidth = LabelText.Width(label.Name, nameSize);
                 var detailBounds = Rectangle.FromLTRB(nameBounds.Left + nameWidth + S(6), tab.Top, textRight, tab.Bottom);
                 if (detailBounds.Width > S(12))
-                    runs.Add(new TextRun(label.Detail, LabelText.DetailSize(scale), detailBounds, Fade(palette.DetailText)));
+                    runs.Add(new TextRun(label.Detail, LabelText.DetailSize(scale), detailBounds, Fade(Palette.Detail(nameColor, fill))));
             }
 
             if ((isActive || isHovered) && !isPlaceholder)
             {
                 if (isHovered && hoverClose)
                     FillRounded(graphics, isActive ? palette.ButtonHover : palette.HoverButton, close);
-                DrawGlyph(graphics, close, Fade(palette.ActiveText), cross: true);
+                DrawGlyph(graphics, close, Fade(nameColor), cross: true);
             }
         }
 
         if (hoverPlus)
-            FillRounded(graphics, palette.ButtonHover, plus);
-        DrawGlyph(graphics, plus, palette.InactiveText, cross: false);
+            FillRounded(graphics, palette.IconHover, plus);
+        DrawGlyph(graphics, plus, palette.Icon, cross: false);
         LabelText.Draw(graphics, ClientSize, runs);
 
         if (dropIndex >= 0 && layout.Count > 0)

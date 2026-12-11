@@ -565,20 +565,22 @@ internal sealed class TabGroup : IDisposable
     public void ShowFocus()
     {
         Interlocked.Increment(ref focusWatch);
-        if (active != IntPtr.Zero && manager.Colors(active, Native.GetForegroundWindow() == active) is { } colors)
-            strip.ApplyTheme(colors, manager.Hints(active));
+        var focused = Native.GetForegroundWindow() == active;
+        if (active != IntPtr.Zero && manager.Colors(active, focused) is { } colors)
+            strip.ApplyTheme(colors, manager.Hints(active), focused);
     }
 
     public void FollowFocus()
     {
         var window = active;
         var previous = strip.Colors.Background;
-        if (window == IntPtr.Zero || manager.Colors(window, Native.GetForegroundWindow() == window) is not { } colors)
+        var focused = Native.GetForegroundWindow() == window;
+        if (window == IntPtr.Zero || manager.Colors(window, focused) is not { } colors)
             return;
         var expected = colors.Background;
         if (expected.ToArgb() == previous.ToArgb())
         {
-            strip.ApplyTheme(colors, manager.Hints(window));
+            strip.ApplyTheme(colors, manager.Hints(window), focused);
             return;
         }
         var bounds = strip.ScreenBounds;
@@ -599,7 +601,7 @@ internal sealed class TabGroup : IDisposable
             ui.Post(_ =>
             {
                 if (focusWatch == watch && active == window)
-                    strip.ApplyTheme(colors, manager.Hints(window));
+                    strip.ApplyTheme(colors, manager.Hints(window), focused);
             }, null);
         });
     }
@@ -847,8 +849,9 @@ internal sealed class TabGroup : IDisposable
         }
         lastTitleRead = Environment.TickCount64;
         observedCaption = (active, bar.Height);
-        manager.RememberColors(active, Native.GetForegroundWindow() == active, bar.Colors);
-        strip.ApplyTheme(bar.Colors, manager.Hints(active));
+        var focused = Native.GetForegroundWindow() == active;
+        manager.RememberColors(active, focused, bar.Colors);
+        strip.ApplyTheme(bar.Colors, manager.Hints(active), focused);
         if (bar.TextBeforeButtons)
             manager.MarkText(active, zoomed, scale, bar.Height);
         if (!manager.RememberBar(active, zoomed, scale, bar with { Colors = default, TextBeforeButtons = false }))
