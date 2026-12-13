@@ -18,8 +18,12 @@ internal sealed class Cover : Form
         get
         {
             var parameters = base.CreateParams;
-            parameters.ExStyle |= Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW | Native.WS_EX_LAYERED
-                | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOPMOST;
+            parameters.ExStyle |=
+                Native.WS_EX_NOACTIVATE
+                | Native.WS_EX_TOOLWINDOW
+                | Native.WS_EX_LAYERED
+                | Native.WS_EX_TRANSPARENT
+                | Native.WS_EX_TOPMOST;
             return parameters;
         }
     }
@@ -42,7 +46,14 @@ internal sealed class Cover : Form
             if (!hole.IsEmpty)
             {
                 using var clear = new SolidBrush(Color.Transparent);
-                graphics.FillRectangle(clear, hole with { X = hole.X - bounds.X, Y = hole.Y - bounds.Y });
+                graphics.FillRectangle(
+                    clear,
+                    hole with
+                    {
+                        X = hole.X - bounds.X,
+                        Y = hole.Y - bounds.Y,
+                    }
+                );
             }
         }
 

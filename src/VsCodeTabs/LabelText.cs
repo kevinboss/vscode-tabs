@@ -17,8 +17,12 @@ internal static class LabelText
     const string FontFamily = "Segoe UI";
     const int MaxCachedWidths = 1024;
 
-    static readonly IDWriteFactory WriteFactory = DWrite.DWriteCreateFactory<IDWriteFactory>(DWriteFactoryType.Shared);
-    static readonly ID2D1Factory DrawFactory = D2D1.D2D1CreateFactory<ID2D1Factory>(D2DFactoryType.MultiThreaded);
+    static readonly IDWriteFactory WriteFactory = DWrite.DWriteCreateFactory<IDWriteFactory>(
+        DWriteFactoryType.Shared
+    );
+    static readonly ID2D1Factory DrawFactory = D2D1.D2D1CreateFactory<ID2D1Factory>(
+        D2DFactoryType.MultiThreaded
+    );
     static readonly ConcurrentDictionary<float, IDWriteTextFormat> Formats = new();
     static readonly ConcurrentDictionary<(string Text, float Size), int> Widths = new();
     static ID2D1DCRenderTarget? target;
@@ -33,7 +37,12 @@ internal static class LabelText
             return 0;
         if (Widths.TryGetValue((text, size), out var cached))
             return cached;
-        using var layout = WriteFactory.CreateTextLayout(text, TextFormat(size), float.MaxValue, float.MaxValue);
+        using var layout = WriteFactory.CreateTextLayout(
+            text,
+            TextFormat(size),
+            float.MaxValue,
+            float.MaxValue
+        );
         var width = (int)Math.Ceiling(layout.Metrics.WidthIncludingTrailingWhitespace);
         if (Widths.Count >= MaxCachedWidths)
             Widths.Clear();
@@ -55,11 +64,31 @@ internal static class LabelText
             {
                 if (run.Bounds.Width <= 0 || run.Text.Length == 0)
                     continue;
-                using var layout = WriteFactory.CreateTextLayout(run.Text, TextFormat(run.Size), run.Bounds.Width, run.Bounds.Height);
-                using var brush = target.CreateSolidColorBrush(new Vortice.Mathematics.Color4(run.Color.R / 255f, run.Color.G / 255f, run.Color.B / 255f, 1f));
-                target.DrawTextLayout(new Vector2(run.Bounds.X, run.Bounds.Y), layout, brush, DrawTextOptions.Clip);
+                using var layout = WriteFactory.CreateTextLayout(
+                    run.Text,
+                    TextFormat(run.Size),
+                    run.Bounds.Width,
+                    run.Bounds.Height
+                );
+                using var brush = target.CreateSolidColorBrush(
+                    new Vortice.Mathematics.Color4(
+                        run.Color.R / 255f,
+                        run.Color.G / 255f,
+                        run.Color.B / 255f,
+                        1f
+                    )
+                );
+                target.DrawTextLayout(
+                    new Vector2(run.Bounds.X, run.Bounds.Y),
+                    layout,
+                    brush,
+                    DrawTextOptions.Clip
+                );
             }
-            if (target.EndDraw(out _, out _).Code == Vortice.Direct2D1.ResultCode.RecreateTarget.Code)
+            if (
+                target.EndDraw(out _, out _).Code
+                == Vortice.Direct2D1.ResultCode.RecreateTarget.Code
+            )
             {
                 target.Dispose();
                 target = null;
@@ -79,7 +108,8 @@ internal static class LabelText
             96f,
             96f,
             RenderTargetUsage.GdiCompatible,
-            FeatureLevel.Default);
+            FeatureLevel.Default
+        );
         var created = DrawFactory.CreateDCRenderTarget(properties);
         created.TextAntialiasMode = Vortice.Direct2D1.TextAntialiasMode.Cleartype;
         return created;
@@ -89,7 +119,15 @@ internal static class LabelText
 
     static IDWriteTextFormat CreateFormat(float size)
     {
-        var format = WriteFactory.CreateTextFormat(FontFamily, null!, FontWeight.Normal, Vortice.DirectWrite.FontStyle.Normal, FontStretch.Normal, size, "");
+        var format = WriteFactory.CreateTextFormat(
+            FontFamily,
+            null!,
+            FontWeight.Normal,
+            Vortice.DirectWrite.FontStyle.Normal,
+            FontStretch.Normal,
+            size,
+            ""
+        );
         format.WordWrapping = WordWrapping.NoWrap;
         format.ParagraphAlignment = ParagraphAlignment.Center;
         format.TextAlignment = TextAlignment.Leading;

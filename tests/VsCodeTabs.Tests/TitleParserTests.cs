@@ -7,14 +7,39 @@ public sealed class TitleParserTests : IDisposable
     public void Dispose() => TitleParser.UseFormats([]);
 
     [Theory]
-    [InlineData(@"package.json - D:\demo\acme\storefront", @"D:\demo\acme\storefront", "storefront", "acme")]
-    [InlineData(@"● package.json - D:\demo\acme\storefront", @"D:\demo\acme\storefront", "storefront", "acme")]
+    [InlineData(
+        @"package.json - D:\demo\acme\storefront",
+        @"D:\demo\acme\storefront",
+        "storefront",
+        "acme"
+    )]
+    [InlineData(
+        @"● package.json - D:\demo\acme\storefront",
+        @"D:\demo\acme\storefront",
+        "storefront",
+        "acme"
+    )]
     [InlineData(@"D:\demo\acme\storefront", @"D:\demo\acme\storefront", "storefront", "acme")]
     [InlineData(@"notes.md - D:\Work - Old\repo", @"D:\Work - Old\repo", "repo", "Work - Old")]
-    [InlineData(@"notes.md - D:\demo\acme\docs - Visual Studio Code", @"D:\demo\acme\docs", "docs", "acme")]
+    [InlineData(
+        @"notes.md - D:\demo\acme\docs - Visual Studio Code",
+        @"D:\demo\acme\docs",
+        "docs",
+        "acme"
+    )]
     [InlineData(@"main.ts - \\server\share\project", @"\\server\share\project", "project", "")]
-    [InlineData(@"acme.code-workspace - D:\demo\acme.code-workspace", @"D:\demo\acme.code-workspace", "acme.code-workspace", "demo")]
-    public void Takes_the_folder_from_the_first_absolute_path(string title, string folder, string name, string detail)
+    [InlineData(
+        @"acme.code-workspace - D:\demo\acme.code-workspace",
+        @"D:\demo\acme.code-workspace",
+        "acme.code-workspace",
+        "demo"
+    )]
+    public void Takes_the_folder_from_the_first_absolute_path(
+        string title,
+        string folder,
+        string name,
+        string detail
+    )
     {
         Assert.Equal(folder, TitleParser.Folder(title));
         Assert.Equal(folder, TitleParser.Identity(title));
@@ -36,9 +61,15 @@ public sealed class TitleParserTests : IDisposable
     {
         TitleParser.UseFormats([new TitleFormat("Visual Studio Code", " | ")]);
 
-        Assert.Equal(@"D:\demo\acme\docs", TitleParser.Folder(@"notes.md | D:\demo\acme\docs | Visual Studio Code"));
+        Assert.Equal(
+            @"D:\demo\acme\docs",
+            TitleParser.Folder(@"notes.md | D:\demo\acme\docs | Visual Studio Code")
+        );
         Assert.Equal(@"D:\Work - Old\repo", TitleParser.Folder(@"notes.md | D:\Work - Old\repo"));
-        Assert.Equal(new TabLabel("Welcome", ""), TitleParser.Label("Welcome | Visual Studio Code"));
+        Assert.Equal(
+            new TabLabel("Welcome", ""),
+            TitleParser.Label("Welcome | Visual Studio Code")
+        );
     }
 
     [Fact]
@@ -47,6 +78,9 @@ public sealed class TitleParserTests : IDisposable
         TitleParser.UseFormats([new TitleFormat("Visual Studio Code", " | ")]);
         TitleParser.UseFormats([]);
 
-        Assert.Equal(@"D:\demo\acme\docs", TitleParser.Folder(@"notes.md - D:\demo\acme\docs - Visual Studio Code"));
+        Assert.Equal(
+            @"D:\demo\acme\docs",
+            TitleParser.Folder(@"notes.md - D:\demo\acme\docs - Visual Studio Code")
+        );
     }
 }

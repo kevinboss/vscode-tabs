@@ -8,7 +8,10 @@ internal sealed class Transitions : IDisposable
     public Transitions() => timer.Tick += (_, _) => Restore(all: false);
 
     public void Hold(IntPtr hwnd, int milliseconds) =>
-        Quiet(hwnd, Math.Max(Environment.TickCount64 + milliseconds, quietUntil.GetValueOrDefault(hwnd)));
+        Quiet(
+            hwnd,
+            Math.Max(Environment.TickCount64 + milliseconds, quietUntil.GetValueOrDefault(hwnd))
+        );
 
     public void ReleaseAfter(IntPtr hwnd, int milliseconds) =>
         Quiet(hwnd, Environment.TickCount64 + milliseconds);
@@ -31,7 +34,12 @@ internal sealed class Transitions : IDisposable
     void Restore(bool all)
     {
         var now = Environment.TickCount64;
-        foreach (var hwnd in quietUntil.Where(entry => all || entry.Value <= now).Select(entry => entry.Key).ToList())
+        foreach (
+            var hwnd in quietUntil
+                .Where(entry => all || entry.Value <= now)
+                .Select(entry => entry.Key)
+                .ToList()
+        )
         {
             quietUntil.Remove(hwnd);
             if (Native.IsWindow(hwnd))
@@ -44,6 +52,11 @@ internal sealed class Transitions : IDisposable
     static void Set(IntPtr hwnd, bool enabled)
     {
         var disabled = enabled ? 0 : 1;
-        _ = Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_TRANSITIONS_FORCEDISABLED, ref disabled, sizeof(int));
+        _ = Native.DwmSetWindowAttribute(
+            hwnd,
+            Native.DWMWA_TRANSITIONS_FORCEDISABLED,
+            ref disabled,
+            sizeof(int)
+        );
     }
 }

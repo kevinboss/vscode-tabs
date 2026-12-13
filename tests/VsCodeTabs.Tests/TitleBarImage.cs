@@ -16,7 +16,12 @@ sealed class TitleBarImage
         this.pixels = pixels;
         Width = width;
         Height = height;
-        background = Enumerable.Range(0, width).Select(x => At(x, ProbeRow)).GroupBy(pixel => pixel).MaxBy(group => group.Count())!.Key;
+        background = Enumerable
+            .Range(0, width)
+            .Select(x => At(x, ProbeRow))
+            .GroupBy(pixel => pixel)
+            .MaxBy(group => group.Count())!
+            .Key;
     }
 
     public int Width { get; }
@@ -26,7 +31,11 @@ sealed class TitleBarImage
     public static TitleBarImage Load(string fixture)
     {
         using var bitmap = new Bitmap(Path.Combine(AppContext.BaseDirectory, "Fixtures", fixture));
-        var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
+        var data = bitmap.LockBits(
+            new Rectangle(0, 0, bitmap.Width, bitmap.Height),
+            ImageLockMode.ReadOnly,
+            PixelFormat.Format32bppRgb
+        );
         try
         {
             var pixels = new int[bitmap.Width * bitmap.Height];
@@ -44,8 +53,9 @@ sealed class TitleBarImage
 
     public bool IsBackground(int pixel) =>
         Math.Abs(((pixel >> 16) & 0xFF) - ((background >> 16) & 0xFF))
-        + Math.Abs(((pixel >> 8) & 0xFF) - ((background >> 8) & 0xFF))
-        + Math.Abs((pixel & 0xFF) - (background & 0xFF)) <= Tolerance;
+            + Math.Abs(((pixel >> 8) & 0xFF) - ((background >> 8) & 0xFF))
+            + Math.Abs((pixel & 0xFF) - (background & 0xFF))
+        <= Tolerance;
 
     public bool[] Occupied(int barHeight, int stripEdge)
     {

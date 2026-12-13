@@ -19,10 +19,26 @@ internal static class Layered
                 SourceConstantAlpha = 255,
                 AlphaFormat = Native.AC_SRC_ALPHA,
             };
-            Native.UpdateLayeredWindow(handle, screenDc, ref destination, ref size, memoryDc, ref source, 0, ref blend,
-                Native.ULW_ALPHA);
-            Native.SetWindowPos(handle, Native.HWND_TOPMOST, bounds.X, bounds.Y, bounds.Width, bounds.Height,
-                Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+            Native.UpdateLayeredWindow(
+                handle,
+                screenDc,
+                ref destination,
+                ref size,
+                memoryDc,
+                ref source,
+                0,
+                ref blend,
+                Native.ULW_ALPHA
+            );
+            Native.SetWindowPos(
+                handle,
+                Native.HWND_TOPMOST,
+                bounds.X,
+                bounds.Y,
+                bounds.Width,
+                bounds.Height,
+                Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+            );
         }
         finally
         {

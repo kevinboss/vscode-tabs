@@ -15,14 +15,20 @@ internal static class TitleParser
 
     public static void UseFormats(IEnumerable<TitleFormat> reported)
     {
-        var known = reported.Where(format => format.AppName.Length > 0 && format.Separator.Length > 0).Distinct().ToArray();
+        var known = reported
+            .Where(format => format.AppName.Length > 0 && format.Separator.Length > 0)
+            .Distinct()
+            .ToArray();
         formats = known.Length > 0 ? known : [TitleFormat.Default];
     }
 
     public static TabLabel Label(string title)
     {
         if (Folder(title) is { } path)
-            return new TabLabel(Path.GetFileName(path), Path.GetFileName(Path.GetDirectoryName(path) ?? ""));
+            return new TabLabel(
+                Path.GetFileName(path),
+                Path.GetFileName(Path.GetDirectoryName(path) ?? "")
+            );
         var parts = Parts(title);
         return new TabLabel(parts.Count > 0 ? parts[^1] : title, "");
     }
@@ -59,14 +65,26 @@ internal static class TitleParser
         for (var i = 0; i + 2 < title.Length; i++)
         {
             var boundary = i == 0 || !char.IsAsciiLetterOrDigit(title[i - 1]);
-            if (boundary && char.IsAsciiLetter(title[i]) && title[i + 1] == ':' && title[i + 2] is '\\' or '/')
+            if (
+                boundary
+                && char.IsAsciiLetter(title[i])
+                && title[i + 1] == ':'
+                && title[i + 2] is '\\' or '/'
+            )
                 return i;
-            if ((i == 0 || title[i - 1] == ' ') && title[i] == '\\' && title[i + 1] == '\\' && title[i + 2] is not ('\\' or ' '))
+            if (
+                (i == 0 || title[i - 1] == ' ')
+                && title[i] == '\\'
+                && title[i + 1] == '\\'
+                && title[i + 2] is not ('\\' or ' ')
+            )
                 return i;
         }
         return -1;
     }
 
     static List<string> Parts(string title) =>
-        WithoutAppName(title.TrimStart('●', ' ')).Split(formats.Select(format => format.Separator).ToArray(), StringSplitOptions.None).ToList();
+        WithoutAppName(title.TrimStart('●', ' '))
+            .Split(formats.Select(format => format.Separator).ToArray(), StringSplitOptions.None)
+            .ToList();
 }

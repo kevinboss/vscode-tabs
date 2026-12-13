@@ -2,7 +2,11 @@ namespace VsCodeTabs.Tests;
 
 public sealed class StateTests : IDisposable
 {
-    readonly string folder = Path.Combine(Path.GetTempPath(), "vscode-tabs-tests", Guid.NewGuid().ToString("N"));
+    readonly string folder = Path.Combine(
+        Path.GetTempPath(),
+        "vscode-tabs-tests",
+        Guid.NewGuid().ToString("N")
+    );
 
     string StatePath => Path.Combine(folder, "state.json");
 

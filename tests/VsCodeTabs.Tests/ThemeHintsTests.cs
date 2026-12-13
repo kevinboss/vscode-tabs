@@ -3,10 +3,14 @@ namespace VsCodeTabs.Tests;
 public sealed class ThemeHintsTests
 {
     [Theory]
-    [InlineData("delay=300 glass=80 glassAuto=1 gap=14 titleBar=35 tabHover=#2a2d2e card=#252526 cardBorder=#cccccc33 cardText=#cccccc")]
+    [InlineData(
+        "delay=300 glass=80 glassAuto=1 gap=14 titleBar=35 tabHover=#2a2d2e card=#252526 cardBorder=#cccccc33 cardText=#cccccc"
+    )]
     [InlineData("delay= glass=100 glassAuto=0 gap=0")]
     [InlineData("glass=70 tabHover=#ffffff1a")]
-    [InlineData("bar=#181c27 tabActive=#37373dtabActiveBorder=#f38518 tabActiveText=#cccccc tabInactiveText=#e7e7e799 tabHoverText=#ccc icon=#c5c5c5 iconHover=#5a5d5e50")]
+    [InlineData(
+        "bar=#181c27 tabActive=#37373dtabActiveBorder=#f38518 tabActiveText=#cccccc tabInactiveText=#e7e7e799 tabHoverText=#ccc icon=#c5c5c5 iconHover=#5a5d5e50"
+    )]
     public void Format_parses_back_to_the_same_hints(string line)
     {
         var hints = ThemeHints.Parse(line);
@@ -28,7 +32,13 @@ public sealed class ThemeHintsTests
     [InlineData("bar=#181c27", 0x19, 0x1a, 0x1b, false)]
     [InlineData("bar=#181c27", 0xdd, 0xdd, 0xdd, false)]
     [InlineData("tabActive=#473241", 0xdd, 0xdd, 0xdd, true)]
-    public void Hints_match_only_the_title_bar_of_their_theme(string line, int r, int g, int b, bool matches)
+    public void Hints_match_only_the_title_bar_of_their_theme(
+        string line,
+        int r,
+        int g,
+        int b,
+        bool matches
+    )
     {
         Assert.Equal(matches, ThemeHints.Parse(line).Matches(Color.FromArgb(r, g, b)));
     }
@@ -36,9 +46,14 @@ public sealed class ThemeHintsTests
     [Fact]
     public void Without_colors_keeps_everything_but_the_colors()
     {
-        var hints = ThemeHints.Parse("bar=#181c27 tabActive=#473241 icon=#ffcff1 card=#252526 glass=80 delay=300 gap=14 titleBar=35");
+        var hints = ThemeHints.Parse(
+            "bar=#181c27 tabActive=#473241 icon=#ffcff1 card=#252526 glass=80 delay=300 gap=14 titleBar=35"
+        );
 
-        Assert.Equal(ThemeHints.Parse("glass=80 delay=300 gap=14 titleBar=35"), hints.WithoutColors());
+        Assert.Equal(
+            ThemeHints.Parse("glass=80 delay=300 gap=14 titleBar=35"),
+            hints.WithoutColors()
+        );
     }
 
     [Fact]

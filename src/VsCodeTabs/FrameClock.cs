@@ -79,10 +79,15 @@ internal static class FrameClock
         {
             try
             {
-                _ = Native.DCompositionWaitForCompositorClock(0, IntPtr.Zero, WaitTimeoutMilliseconds);
+                _ = Native.DCompositionWaitForCompositorClock(
+                    0,
+                    IntPtr.Zero,
+                    WaitTimeoutMilliseconds
+                );
                 return;
             }
-            catch (Exception exception) when (exception is EntryPointNotFoundException or DllNotFoundException)
+            catch (Exception exception)
+                when (exception is EntryPointNotFoundException or DllNotFoundException)
             {
                 compositorClock = false;
             }

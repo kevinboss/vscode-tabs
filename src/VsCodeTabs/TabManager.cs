@@ -11,7 +11,9 @@ internal sealed class TabManager : IDisposable
     const int NewWindowQuietMilliseconds = 15000;
 
     static readonly string DefaultStateDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vscode-tabs");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "vscode-tabs"
+    );
 
     readonly List<TabGroup> groups = [];
     readonly List<IntPtr> hooks = [];
@@ -57,9 +59,11 @@ internal sealed class TabManager : IDisposable
     readonly Dictionary<(bool Zoomed, float Scale), TitleBar> lastTitleBars = [];
     readonly Dictionary<(IntPtr Hwnd, bool Zoomed, float Scale), int> textHeights = [];
 
-    public int TextHeight(IntPtr hwnd, bool zoomed, float scale) => textHeights.GetValueOrDefault((hwnd, zoomed, scale));
+    public int TextHeight(IntPtr hwnd, bool zoomed, float scale) =>
+        textHeights.GetValueOrDefault((hwnd, zoomed, scale));
 
-    public void MarkText(IntPtr hwnd, bool zoomed, float scale, int height) => textHeights[(hwnd, zoomed, scale)] = height;
+    public void MarkText(IntPtr hwnd, bool zoomed, float scale, int height) =>
+        textHeights[(hwnd, zoomed, scale)] = height;
 
     public TitleBar? KnownBar(IntPtr hwnd, bool zoomed, float scale) =>
         titleBars.TryGetValue((hwnd, zoomed, scale), out var bar) ? bar
@@ -107,10 +111,16 @@ internal sealed class TabManager : IDisposable
     {
         try
         {
-            if (!File.Exists(statePath) || JsonNode.Parse(File.ReadAllText(statePath)) is not JsonObject state)
+            if (
+                !File.Exists(statePath)
+                || JsonNode.Parse(File.ReadAllText(statePath)) is not JsonObject state
+            )
                 return;
             if (state["order"] is JsonArray order)
-                savedOrder = order.Select(entry => entry?.GetValue<string>()).OfType<string>().ToList();
+                savedOrder = order
+                    .Select(entry => entry?.GetValue<string>())
+                    .OfType<string>()
+                    .ToList();
             if (state["themeHints"] is JsonObject hints)
             {
                 foreach (var (executable, fields) in hints)
@@ -120,30 +130,44 @@ internal sealed class TabManager : IDisposable
                 }
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException
-            or InvalidOperationException or FormatException)
-        {
-        }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or JsonException
+                        or InvalidOperationException
+                        or FormatException
+            ) { }
     }
 
     void SaveState()
     {
         var state = new JsonObject
         {
-            ["order"] = new JsonArray(savedOrder.Select(entry => (JsonNode?)JsonValue.Create(entry)).ToArray()),
-            ["themeHints"] = new JsonObject(themeHints.Select(entry =>
-                KeyValuePair.Create(entry.Key, (JsonNode?)JsonValue.Create(entry.Value.Format())))),
+            ["order"] = new JsonArray(
+                savedOrder.Select(entry => (JsonNode?)JsonValue.Create(entry)).ToArray()
+            ),
+            ["themeHints"] = new JsonObject(
+                themeHints.Select(entry =>
+                    KeyValuePair.Create(
+                        entry.Key,
+                        (JsonNode?)JsonValue.Create(entry.Value.Format())
+                    )
+                )
+            ),
         };
         try
         {
             Directory.CreateDirectory(stateDirectory);
             var temporary = statePath + ".tmp";
-            File.WriteAllText(temporary, state.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(
+                temporary,
+                state.ToJsonString(new JsonSerializerOptions { WriteIndented = true })
+            );
             File.Move(temporary, statePath, overwrite: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-        }
+        { }
     }
 
     public void SetHostFolder(object host, string executable, string folder)
@@ -186,12 +210,17 @@ internal sealed class TabManager : IDisposable
 
     Host? HostOf(IntPtr hwnd)
     {
-        if (Win.ProcessPath(hwnd) is not { } executable || TitleParser.Folder(Win.Title(hwnd)) is not { } folder)
+        if (
+            Win.ProcessPath(hwnd) is not { } executable
+            || TitleParser.Folder(Win.Title(hwnd)) is not { } folder
+        )
             return null;
         foreach (var host in hosts.Values)
         {
-            if (string.Equals(host.Executable, executable, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(host.Folder, folder, StringComparison.OrdinalIgnoreCase))
+            if (
+                string.Equals(host.Executable, executable, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(host.Folder, folder, StringComparison.OrdinalIgnoreCase)
+            )
                 return host;
         }
         return null;
@@ -233,28 +262,58 @@ internal sealed class TabManager : IDisposable
         LoadState();
 
         var windows = new List<IntPtr>();
-        Native.EnumWindows((hwnd, _) =>
-        {
-            if (Native.IsWindowVisible(hwnd) && Win.IsVsCodeMain(hwnd, includeStashed: true))
-                windows.Add(hwnd);
-            return true;
-        }, IntPtr.Zero);
+        Native.EnumWindows(
+            (hwnd, _) =>
+            {
+                if (Native.IsWindowVisible(hwnd) && Win.IsVsCodeMain(hwnd, includeStashed: true))
+                    windows.Add(hwnd);
+                return true;
+            },
+            IntPtr.Zero
+        );
         var installations = new List<(TabGroup Group, List<IntPtr> Members)>();
-        foreach (var members in windows.GroupBy(hwnd => Win.ProcessPath(hwnd) ?? "", StringComparer.OrdinalIgnoreCase))
+        foreach (
+            var members in windows.GroupBy(
+                hwnd => Win.ProcessPath(hwnd) ?? "",
+                StringComparer.OrdinalIgnoreCase
+            )
+        )
             installations.Add((installations.Count == 0 ? first : CreateGroup(), members.ToList()));
         foreach (var (group, members) in installations)
             group.Load(members);
 
         const uint flags = Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS;
-        hooks.Add(Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, proc, 0, 0, flags));
-        hooks.Add(Native.SetWinEventHook(Native.EVENT_OBJECT_CREATE, Native.EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, proc, 0, 0, flags));
+        hooks.Add(
+            Native.SetWinEventHook(
+                Native.EVENT_SYSTEM_FOREGROUND,
+                Native.EVENT_SYSTEM_MINIMIZEEND,
+                IntPtr.Zero,
+                proc,
+                0,
+                0,
+                flags
+            )
+        );
+        hooks.Add(
+            Native.SetWinEventHook(
+                Native.EVENT_OBJECT_CREATE,
+                Native.EVENT_OBJECT_NAMECHANGE,
+                IntPtr.Zero,
+                proc,
+                0,
+                0,
+                flags
+            )
+        );
         pruneTimer.Start();
 
         var foreground = Native.GetForegroundWindow();
         foreach (var (group, members) in installations)
         {
             var shown = members.Where(hwnd => !Win.IsStashed(hwnd)).ToList();
-            var pick = shown.Contains(foreground) ? foreground : shown.Concat(members).FirstOrDefault();
+            var pick = shown.Contains(foreground)
+                ? foreground
+                : shown.Concat(members).FirstOrDefault();
             if (pick != IntPtr.Zero)
                 group.Activate(pick, focus: false);
         }
@@ -286,9 +345,21 @@ internal sealed class TabManager : IDisposable
     public bool ShowsFolder(IntPtr except, string folder)
     {
         var executable = Win.ProcessPath(except);
-        return groups.Any(group => group.Tabs.Any(hwnd => hwnd != except
-            && string.Equals(Win.ProcessPath(hwnd), executable, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(TitleParser.Folder(Win.Title(hwnd)), folder, StringComparison.OrdinalIgnoreCase)));
+        return groups.Any(group =>
+            group.Tabs.Any(hwnd =>
+                hwnd != except
+                && string.Equals(
+                    Win.ProcessPath(hwnd),
+                    executable,
+                    StringComparison.OrdinalIgnoreCase
+                )
+                && string.Equals(
+                    TitleParser.Folder(Win.Title(hwnd)),
+                    folder,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+        );
     }
 
     public void RestoreAll()
@@ -331,7 +402,11 @@ internal sealed class TabManager : IDisposable
     public void SaveOrder(IEnumerable<string> identities)
     {
         var current = identities.ToList();
-        savedOrder = current.Concat(savedOrder.Except(current)).Distinct().Take(RememberedFolders).ToList();
+        savedOrder = current
+            .Concat(savedOrder.Except(current))
+            .Distinct()
+            .Take(RememberedFolders)
+            .ToList();
         SaveState();
     }
 
@@ -344,15 +419,21 @@ internal sealed class TabManager : IDisposable
         dragGroup = group;
         dragWindow = hwnd;
         dragGrab = grab;
-        ghost = new TabGhost(TitleParser.Label(Win.Title(hwnd)), group.Strip.Colors, group.Strip.DpiScale, tab.Size);
+        ghost = new TabGhost(
+            TitleParser.Label(Win.Title(hwnd)),
+            group.Strip.Colors,
+            group.Strip.DpiScale,
+            tab.Size
+        );
         dragTimer.Start();
     }
 
     TabGroup? GroupOf(IntPtr hwnd) => groups.FirstOrDefault(group => group.Contains(hwnd));
 
     TabGroup Target(IntPtr hwnd) =>
-        focused is not null && groups.Contains(focused) && focused.Accepts(hwnd) ? focused
-        : groups.FirstOrDefault(group => group.Accepts(hwnd)) ?? CreateGroup();
+        focused is not null && groups.Contains(focused) && focused.Accepts(hwnd)
+            ? focused
+            : groups.FirstOrDefault(group => group.Accepts(hwnd)) ?? CreateGroup();
 
     TabGroup CreateGroup()
     {
@@ -370,7 +451,15 @@ internal sealed class TabManager : IDisposable
         group.Dispose();
     }
 
-    void OnWinEvent(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
+    void OnWinEvent(
+        IntPtr hook,
+        uint evt,
+        IntPtr hwnd,
+        int idObject,
+        int idChild,
+        uint thread,
+        uint time
+    )
     {
         if (idObject != Native.OBJID_WINDOW || idChild != 0 || hwnd == IntPtr.Zero)
             return;
@@ -446,8 +535,12 @@ internal sealed class TabManager : IDisposable
                     focused = group;
                     group.OnForeground(hwnd);
                 }
-                else if (Native.GetWindow(hwnd, Native.GW_OWNER) is var owner && owner != IntPtr.Zero
-                    && GroupOf(owner) is { } ownerGroup && ownerGroup.Active != owner)
+                else if (
+                    Native.GetWindow(hwnd, Native.GW_OWNER) is var owner
+                    && owner != IntPtr.Zero
+                    && GroupOf(owner) is { } ownerGroup
+                    && ownerGroup.Active != owner
+                )
                 {
                     focused = ownerGroup;
                     ownerGroup.OnOwnedForeground(owner, hwnd);
@@ -467,7 +560,12 @@ internal sealed class TabManager : IDisposable
                 break;
 
             case Native.EVENT_OBJECT_SHOW:
-                if (group is null && Native.IsWindowVisible(hwnd) && Win.IsVsCodeMain(hwnd) && !auxiliary.Contains(hwnd))
+                if (
+                    group is null
+                    && Native.IsWindowVisible(hwnd)
+                    && Win.IsVsCodeMain(hwnd)
+                    && !auxiliary.Contains(hwnd)
+                )
                     Target(hwnd).Activate(hwnd, focus: true);
                 break;
 
@@ -527,8 +625,13 @@ internal sealed class TabManager : IDisposable
 
     void DragTick()
     {
-        if (dragGroup is null || !groups.Contains(dragGroup) || !dragGroup.Contains(dragWindow)
-            || !Native.IsWindow(dragWindow) || KeyDown(Native.VK_ESCAPE))
+        if (
+            dragGroup is null
+            || !groups.Contains(dragGroup)
+            || !dragGroup.Contains(dragWindow)
+            || !Native.IsWindow(dragWindow)
+            || KeyDown(Native.VK_ESCAPE)
+        )
         {
             EndDrag();
             return;
@@ -593,11 +696,15 @@ internal sealed class TabManager : IDisposable
             return false;
         var window = Win.VisibleBounds(dragWindow);
         var reach = strip.Height / 2;
-        return Rectangle.FromLTRB(window.Left, strip.Top - reach, window.Right, strip.Bottom + reach).Contains(cursor);
+        return Rectangle
+            .FromLTRB(window.Left, strip.Top - reach, window.Right, strip.Bottom + reach)
+            .Contains(cursor);
     }
 
     TabGroup? DropTargetAt(TabGroup source, Point cursor) =>
-        groups.FirstOrDefault(other => other != source && other.AcceptsDrop(cursor) && other.Accepts(dragWindow));
+        groups.FirstOrDefault(other =>
+            other != source && other.AcceptsDrop(cursor) && other.Accepts(dragWindow)
+        );
 
     void ShowDropTarget(TabGroup? target, int index)
     {
@@ -611,7 +718,8 @@ internal sealed class TabManager : IDisposable
     {
         var scale = Win.Scale(dragWindow);
         var bar = source.Bar(dragWindow, zoomed: false, scale);
-        var grabX = bar.LeftInset + Dip(4, scale) + Math.Clamp(dragGrab.X, 0, Dip(GrabLimitDip, scale));
+        var grabX =
+            bar.LeftInset + Dip(4, scale) + Math.Clamp(dragGrab.X, 0, Dip(GrabLimitDip, scale));
         var grabY = bar.Top + bar.Height / 2;
         var size = source.RestoredSize(dragWindow);
         var bounds = new Rectangle(cursor.X - grabX, cursor.Y - grabY, size.Width, size.Height);
@@ -625,5 +733,10 @@ internal sealed class TabManager : IDisposable
 
     static int Dip(int value, float scale) => (int)Math.Round(value * scale);
 
-    readonly record struct Host(string? Executable, string? Folder, ThemeHints? Hints, bool Prompts);
+    readonly record struct Host(
+        string? Executable,
+        string? Folder,
+        ThemeHints? Hints,
+        bool Prompts
+    );
 }

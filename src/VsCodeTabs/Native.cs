@@ -74,7 +74,10 @@ internal static class Native
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT
     {
-        public int Left, Top, Right, Bottom;
+        public int Left,
+            Top,
+            Right,
+            Bottom;
 
         public readonly Rectangle ToRectangle() => Rectangle.FromLTRB(Left, Top, Right, Bottom);
     }
@@ -97,12 +100,28 @@ internal static class Native
         public byte AlphaFormat;
     }
 
-    public delegate void WinEventProc(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+    public delegate void WinEventProc(
+        IntPtr hook,
+        uint evt,
+        IntPtr hwnd,
+        int idObject,
+        int idChild,
+        uint thread,
+        uint time
+    );
 
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
     [DllImport("user32.dll")]
-    public static extern IntPtr SetWinEventHook(uint eventMin, uint eventMax, IntPtr module, WinEventProc proc, uint processId, uint threadId, uint flags);
+    public static extern IntPtr SetWinEventHook(
+        uint eventMin,
+        uint eventMax,
+        IntPtr module,
+        WinEventProc proc,
+        uint processId,
+        uint threadId,
+        uint flags
+    );
 
     [DllImport("user32.dll")]
     public static extern bool UnhookWinEvent(IntPtr hook);
@@ -147,7 +166,15 @@ internal static class Native
     public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
 
     [DllImport("user32.dll")]
-    public static extern bool SetWindowPos(IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
+    public static extern bool SetWindowPos(
+        IntPtr hwnd,
+        IntPtr insertAfter,
+        int x,
+        int y,
+        int width,
+        int height,
+        uint flags
+    );
 
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(IntPtr hwnd, int command);
@@ -180,7 +207,12 @@ internal static class Native
     public static extern bool ClientToScreen(IntPtr hwnd, ref Point point);
 
     [DllImport("user32.dll")]
-    public static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint colorKey, byte alpha, uint flags);
+    public static extern bool SetLayeredWindowAttributes(
+        IntPtr hwnd,
+        uint colorKey,
+        byte alpha,
+        uint flags
+    );
 
     [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out Point point);
@@ -219,44 +251,92 @@ internal static class Native
     public static extern int GetSystemMetricsForDpi(int index, uint dpi);
 
     [DllImport("dwmapi.dll")]
-    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out RECT value, int size);
+    public static extern int DwmGetWindowAttribute(
+        IntPtr hwnd,
+        int attribute,
+        out RECT value,
+        int size
+    );
 
     [DllImport("dwmapi.dll")]
-    public static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+    public static extern int DwmGetWindowAttribute(
+        IntPtr hwnd,
+        int attribute,
+        out int value,
+        int size
+    );
 
     [DllImport("dwmapi.dll")]
-    public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    public static extern int DwmSetWindowAttribute(
+        IntPtr hwnd,
+        int attribute,
+        ref int value,
+        int size
+    );
 
     [DllImport("dwmapi.dll")]
     public static extern int DwmFlush();
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
+    public static extern bool GetNamedPipeClientProcessId(
+        Microsoft.Win32.SafeHandles.SafePipeHandle pipe,
+        out uint processId
+    );
 
     public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
     public const uint SYNCHRONIZE = 0x00100000;
     public const uint WAIT_OBJECT_0 = 0;
 
     [DllImport("kernel32.dll", SetLastError = true)]
-    public static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, uint processId);
+    public static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(
+        uint access,
+        bool inherit,
+        uint processId
+    );
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    public static extern bool QueryFullProcessImageName(Microsoft.Win32.SafeHandles.SafeProcessHandle process, uint flags, [Out] char[] path, ref int size);
+    public static extern bool QueryFullProcessImageName(
+        Microsoft.Win32.SafeHandles.SafeProcessHandle process,
+        uint flags,
+        [Out] char[] path,
+        ref int size
+    );
 
     [DllImport("kernel32.dll")]
-    public static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeProcessHandle handle, uint milliseconds);
+    public static extern uint WaitForSingleObject(
+        Microsoft.Win32.SafeHandles.SafeProcessHandle handle,
+        uint milliseconds
+    );
 
     [DllImport("dcomp.dll")]
-    public static extern uint DCompositionWaitForCompositorClock(uint count, IntPtr handles, uint timeoutInMs);
+    public static extern uint DCompositionWaitForCompositorClock(
+        uint count,
+        IntPtr handles,
+        uint timeoutInMs
+    );
 
     public const uint SPI_GETCLIENTAREAANIMATION = 0x1042;
 
     [DllImport("user32.dll")]
-    public static extern bool SystemParametersInfo(uint action, uint param, out bool value, uint winIni);
+    public static extern bool SystemParametersInfo(
+        uint action,
+        uint param,
+        out bool value,
+        uint winIni
+    );
 
     [DllImport("user32.dll")]
-    public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr screenDc, ref Point destination, ref Size size,
-        IntPtr sourceDc, ref Point source, uint colorKey, ref BLENDFUNCTION blend, uint flags);
+    public static extern bool UpdateLayeredWindow(
+        IntPtr hwnd,
+        IntPtr screenDc,
+        ref Point destination,
+        ref Size size,
+        IntPtr sourceDc,
+        ref Point source,
+        uint colorKey,
+        ref BLENDFUNCTION blend,
+        uint flags
+    );
 
     [DllImport("gdi32.dll")]
     public static extern IntPtr CreateCompatibleDC(IntPtr dc);

@@ -29,8 +29,12 @@ internal sealed class TabHover : Form
         get
         {
             var parameters = base.CreateParams;
-            parameters.ExStyle |= Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW | Native.WS_EX_LAYERED
-                | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOPMOST;
+            parameters.ExStyle |=
+                Native.WS_EX_NOACTIVATE
+                | Native.WS_EX_TOOLWINDOW
+                | Native.WS_EX_LAYERED
+                | Native.WS_EX_TRANSPARENT
+                | Native.WS_EX_TOPMOST;
             return parameters;
         }
     }
@@ -45,12 +49,27 @@ internal sealed class TabHover : Form
         var fontSize = FontDip * scale;
         var border = S(1);
         var paddingX = S(PaddingXDip);
-        var textWidth = Math.Min(LabelText.Width(text, fontSize), S(MaxWidthDip) - 2 * (paddingX + border));
-        var card = new Size(textWidth + 2 * (paddingX + border), S(LineDip) + 2 * (S(PaddingYDip) + border));
+        var textWidth = Math.Min(
+            LabelText.Width(text, fontSize),
+            S(MaxWidthDip) - 2 * (paddingX + border)
+        );
+        var card = new Size(
+            textWidth + 2 * (paddingX + border),
+            S(LineDip) + 2 * (S(PaddingYDip) + border)
+        );
         var shadow = S(ShadowDip);
         var area = Screen.FromRectangle(tab).WorkingArea;
-        var left = Math.Clamp(tab.Left + (tab.Width - card.Width) / 2, area.Left, Math.Max(area.Left, area.Right - card.Width));
-        var bounds = new Rectangle(left - shadow, tab.Bottom + S(GapDip) - shadow, card.Width + 2 * shadow, card.Height + 2 * shadow);
+        var left = Math.Clamp(
+            tab.Left + (tab.Width - card.Width) / 2,
+            area.Left,
+            Math.Max(area.Left, area.Right - card.Width)
+        );
+        var bounds = new Rectangle(
+            left - shadow,
+            tab.Bottom + S(GapDip) - shadow,
+            card.Width + 2 * shadow,
+            card.Height + 2 * shadow
+        );
 
         using var canvas = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(canvas))
@@ -66,7 +85,10 @@ internal sealed class TabHover : Form
             {
                 for (var spread = shadow; spread >= 1; spread--)
                 {
-                    using var path = Rounded(RectangleF.Inflate(body, spread, spread), radius + spread);
+                    using var path = Rounded(
+                        RectangleF.Inflate(body, spread, spread),
+                        radius + spread
+                    );
                     graphics.FillPath(layer, path);
                 }
             }
@@ -86,12 +108,26 @@ internal sealed class TabHover : Form
                 graphics.FillPolygon(fill, Pointer(pointerX, body.Top, pointer, border));
             }
 
-            using var label = new Bitmap(Math.Max(1, textWidth), (int)inner.Height, PixelFormat.Format32bppRgb);
+            using var label = new Bitmap(
+                Math.Max(1, textWidth),
+                (int)inner.Height,
+                PixelFormat.Format32bppRgb
+            );
             using (var labelGraphics = Graphics.FromImage(label))
             {
                 labelGraphics.Clear(palette.CardBackground);
-                LabelText.Draw(labelGraphics, label.Size,
-                    [new TextRun(text, fontSize, new Rectangle(0, 0, label.Width, label.Height), palette.CardText)]);
+                LabelText.Draw(
+                    labelGraphics,
+                    label.Size,
+                    [
+                        new TextRun(
+                            text,
+                            fontSize,
+                            new Rectangle(0, 0, label.Width, label.Height),
+                            palette.CardText
+                        ),
+                    ]
+                );
             }
             graphics.CompositingMode = CompositingMode.SourceCopy;
             graphics.DrawImageUnscaled(label, (int)inner.Left + paddingX, (int)inner.Top);
@@ -113,7 +149,12 @@ internal sealed class TabHover : Form
     {
         var apex = top - size + inset * MathF.Sqrt(2);
         var halfWidth = top + inset - apex;
-        return [new PointF(x - halfWidth, top + inset), new PointF(x, apex), new PointF(x + halfWidth, top + inset)];
+        return
+        [
+            new PointF(x - halfWidth, top + inset),
+            new PointF(x, apex),
+            new PointF(x + halfWidth, top + inset),
+        ];
     }
 
     static GraphicsPath Rounded(RectangleF bounds, float radius)

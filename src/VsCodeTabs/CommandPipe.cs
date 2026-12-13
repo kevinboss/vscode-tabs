@@ -20,15 +20,21 @@ internal static class CommandPipe
 
     public static async Task Listen(TabManager manager)
     {
-        var ui = SynchronizationContext.Current ?? throw new InvalidOperationException("Listen must start on the UI thread.");
+        var ui = SynchronizationContext.Current
+            ?? throw new InvalidOperationException("Listen must start on the UI thread.");
         var retryDelay = 0;
         while (true)
         {
             NamedPipeServerStream? server = null;
             try
             {
-                server = new NamedPipeServerStream(Name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
-                    PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                server = new NamedPipeServerStream(
+                    Name,
+                    PipeDirection.InOut,
+                    NamedPipeServerStream.MaxAllowedServerInstances,
+                    PipeTransmissionMode.Byte,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly
+                );
                 await server.WaitForConnectionAsync().ConfigureAwait(false);
                 retryDelay = 0;
                 _ = Serve(server, manager, ui);
@@ -51,11 +57,14 @@ internal static class CommandPipe
             Program.Log(exception);
         }
         catch (Exception logFailure) when (logFailure is IOException or UnauthorizedAccessException)
-        {
-        }
+        { }
     }
 
-    static async Task Serve(NamedPipeServerStream server, TabManager manager, SynchronizationContext ui)
+    static async Task Serve(
+        NamedPipeServerStream server,
+        TabManager manager,
+        SynchronizationContext ui
+    )
     {
         using (server)
         using (var reader = new StreamReader(server, leaveOpen: true))
@@ -67,10 +76,18 @@ internal static class CommandPipe
                 return;
             }
 
-            var executable = Native.GetNamedPipeClientProcessId(server.SafePipeHandle, out var processId)
+            var executable = Native.GetNamedPipeClientProcessId(
+                server.SafePipeHandle,
+                out var processId
+            )
                 ? Win.ProcessPathOf(processId)
                 : null;
-            var listener = new Listener(Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true }), executable);
+            var listener = new Listener(
+                Channel.CreateUnbounded<string>(
+                    new UnboundedChannelOptions { SingleReader = true }
+                ),
+                executable
+            );
             Listeners[server] = listener;
             var pump = Pump(server, listener);
             try
@@ -86,7 +103,14 @@ internal static class CommandPipe
                     else if (reply.StartsWith("title ", StringComparison.Ordinal))
                     {
                         if (reply["title ".Length..].Split('\t') is [var appName, var separator])
-                            ui.Post(_ => manager.SetHostTitle(server, new TitleFormat(appName, separator)), null);
+                            ui.Post(
+                                _ =>
+                                    manager.SetHostTitle(
+                                        server,
+                                        new TitleFormat(appName, separator)
+                                    ),
+                                null
+                            );
                     }
                     else if (reply.StartsWith("prompt ", StringComparison.Ordinal))
                     {
@@ -106,9 +130,7 @@ internal static class CommandPipe
                     }
                 }
             }
-            catch (IOException)
-            {
-            }
+            catch (IOException) { }
             finally
             {
                 Listeners.TryRemove(server, out _);
@@ -157,8 +179,16 @@ internal static class CommandPipe
         Send(Listeners.Keys, $"new-window {id} {folder}");
         if (await Accepted(request, OwnerTimeoutMilliseconds))
             return true;
-        var sibling = Listeners.FirstOrDefault(entry =>
-            executable is not null && string.Equals(entry.Value.Executable, executable, StringComparison.OrdinalIgnoreCase)).Key;
+        var sibling = Listeners
+            .FirstOrDefault(entry =>
+                executable is not null
+                && string.Equals(
+                    entry.Value.Executable,
+                    executable,
+                    StringComparison.OrdinalIgnoreCase
+                )
+            )
+            .Key;
         if (sibling is not null)
             Send([sibling], $"new-window-any {id}");
         if (await Accepted(request, NewWindowTimeoutMilliseconds - OwnerTimeoutMilliseconds))
@@ -201,13 +231,19 @@ internal static class CommandPipe
     {
         try
         {
-            using var client = new NamedPipeClientStream(".", Name, PipeDirection.Out, PipeOptions.CurrentUserOnly);
+            using var client = new NamedPipeClientStream(
+                ".",
+                Name,
+                PipeDirection.Out,
+                PipeOptions.CurrentUserOnly
+            );
             client.Connect(1000);
             using var writer = new StreamWriter(client);
             writer.WriteLine(command);
             return true;
         }
-        catch (Exception exception) when (exception is IOException or TimeoutException or UnauthorizedAccessException)
+        catch (Exception exception)
+            when (exception is IOException or TimeoutException or UnauthorizedAccessException)
         {
             return false;
         }

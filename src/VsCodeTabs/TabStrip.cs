@@ -16,7 +16,12 @@ internal sealed class TabStrip : Form, IAnimated
     readonly TabHover card = new();
     readonly System.Windows.Forms.Timer cardTimer = new();
     readonly List<(IntPtr Hwnd, Rectangle Tab, Rectangle Close, TabLabel Label)> layout = [];
-    Palette palette = Palette.From(Color.FromArgb(0x18, 0x18, 0x18), Color.Empty, Color.Empty, ThemeHints.Default);
+    Palette palette = Palette.From(
+        Color.FromArgb(0x18, 0x18, 0x18),
+        Color.Empty,
+        Color.Empty,
+        ThemeHints.Default
+    );
     int hoverDelay = ThemeHints.Default.HoverDelay;
     int tabGap = ThemeHints.Default.TabGap;
     ThemeHints checkedHints = ThemeHints.Default;
@@ -81,7 +86,9 @@ internal sealed class TabStrip : Form, IAnimated
     void UpdateAnimation()
     {
         var now = Environment.TickCount64;
-        motion = !Native.SystemParametersInfo(Native.SPI_GETCLIENTAREAANIMATION, 0, out var enabled, 0) || enabled;
+        motion =
+            !Native.SystemParametersInfo(Native.SPI_GETCLIENTAREAANIMATION, 0, out var enabled, 0)
+            || enabled;
         foreach (var (hwnd, start) in loadingSeen)
         {
             if (!group.IsLoading(hwnd))
@@ -90,7 +97,12 @@ internal sealed class TabStrip : Form, IAnimated
         loadingSeen.Clear();
         foreach (var hwnd in group.LoadingTabs)
             loadingSeen[hwnd] = group.LoadingSince(hwnd);
-        foreach (var hwnd in fades.Where(fade => now - fade.Value.FadeSince >= FadeOutMilliseconds).Select(fade => fade.Key).ToList())
+        foreach (
+            var hwnd in fades
+                .Where(fade => now - fade.Value.FadeSince >= FadeOutMilliseconds)
+                .Select(fade => fade.Key)
+                .ToList()
+        )
             fades.Remove(hwnd);
         var animating = group.PendingCount > 0 || loadingSeen.Count > 0 || fades.Count > 0;
         if (animating && motion && IsHandleCreated && Native.IsWindowVisible(Handle))
@@ -103,7 +115,11 @@ internal sealed class TabStrip : Form, IAnimated
     {
         if (!motion || !group.IsLoading(hwnd))
             return 1;
-        var elapsed = Math.Clamp((Environment.TickCount64 - group.LoadingSince(hwnd)) / (double)InsertMilliseconds, 0, 1);
+        var elapsed = Math.Clamp(
+            (Environment.TickCount64 - group.LoadingSince(hwnd)) / (double)InsertMilliseconds,
+            0,
+            1
+        );
         return CubicBezier(elapsed, 0, 0, 0, 1);
     }
 
@@ -119,14 +135,17 @@ internal sealed class TabStrip : Form, IAnimated
     }
 
     long ShimmerStart(IntPtr hwnd) =>
-        group.IsLoading(hwnd) ? group.LoadingSince(hwnd) : fades.TryGetValue(hwnd, out var fade) ? fade.Start : 0;
+        group.IsLoading(hwnd) ? group.LoadingSince(hwnd)
+        : fades.TryGetValue(hwnd, out var fade) ? fade.Start
+        : 0;
 
     protected override CreateParams CreateParams
     {
         get
         {
             var parameters = base.CreateParams;
-            parameters.ExStyle |= Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW | Native.WS_EX_LAYERED;
+            parameters.ExStyle |=
+                Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW | Native.WS_EX_LAYERED;
             return parameters;
         }
     }
@@ -160,7 +179,14 @@ internal sealed class TabStrip : Form, IAnimated
         get
         {
             var bounds = ScreenBounds;
-            return bounds.IsEmpty ? bounds : Rectangle.FromLTRB(bounds.Left + TabStart, bounds.Top, bounds.Right, bounds.Bottom);
+            return bounds.IsEmpty
+                ? bounds
+                : Rectangle.FromLTRB(
+                    bounds.Left + TabStart,
+                    bounds.Top,
+                    bounds.Right,
+                    bounds.Bottom
+                );
         }
     }
 
@@ -192,8 +218,16 @@ internal sealed class TabStrip : Form, IAnimated
     void ResetLayering()
     {
         var exStyle = Native.GetWindowLongPtr(Handle, Native.GWL_EXSTYLE).ToInt64();
-        Native.SetWindowLongPtr(Handle, Native.GWL_EXSTYLE, new IntPtr(exStyle & ~(long)Native.WS_EX_LAYERED));
-        Native.SetWindowLongPtr(Handle, Native.GWL_EXSTYLE, new IntPtr(exStyle | Native.WS_EX_LAYERED));
+        Native.SetWindowLongPtr(
+            Handle,
+            Native.GWL_EXSTYLE,
+            new IntPtr(exStyle & ~(long)Native.WS_EX_LAYERED)
+        );
+        Native.SetWindowLongPtr(
+            Handle,
+            Native.GWL_EXSTYLE,
+            new IntPtr(exStyle | Native.WS_EX_LAYERED)
+        );
         Native.SetLayeredWindowAttributes(Handle, 0, 255, Native.LWA_ALPHA);
     }
 
@@ -219,8 +253,15 @@ internal sealed class TabStrip : Form, IAnimated
         Native.ScreenToClient(source.owner, ref origin);
         var width = Math.Max(0, bounds.Width - to.RightInset + from.RightInset);
         var height = Math.Max(0, bounds.Height + to.Height - from.Height);
-        Native.SetWindowPos(Handle, Native.HWND_TOP, origin.X, origin.Y + to.Top - from.Top, width, height,
-            Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+        Native.SetWindowPos(
+            Handle,
+            Native.HWND_TOP,
+            origin.X,
+            origin.Y + to.Top - from.Top,
+            width,
+            height,
+            Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+        );
         Invalidate();
         Update();
     }
@@ -242,8 +283,15 @@ internal sealed class TabStrip : Form, IAnimated
             Attach(owner);
         var origin = bounds.Location;
         Native.ScreenToClient(owner, ref origin);
-        Native.SetWindowPos(Handle, Native.HWND_TOP, origin.X, origin.Y, bounds.Width, bounds.Height,
-            Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+        Native.SetWindowPos(
+            Handle,
+            Native.HWND_TOP,
+            origin.X,
+            origin.Y,
+            bounds.Width,
+            bounds.Height,
+            Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+        );
         Invalidate();
         Update();
     }
@@ -282,7 +330,12 @@ internal sealed class TabStrip : Form, IAnimated
         else if (hints != checkedHints)
             hintsMatch = true;
         checkedHints = hints;
-        var next = Palette.From(colors.Background, colors.Foreground, colors.Edge, hintsMatch ? hints : hints.WithoutColors());
+        var next = Palette.From(
+            colors.Background,
+            colors.Foreground,
+            colors.Edge,
+            hintsMatch ? hints : hints.WithoutColors()
+        );
         if (next == palette && hints.TabGap == tabGap)
             return;
         palette = next;
@@ -310,10 +363,12 @@ internal sealed class TabStrip : Form, IAnimated
         graphics.Clear(palette.Background);
         DrawAppIcon(graphics);
 
-        bool IsActive(int index) => group.PendingCount > 0
-            ? layout[index].Hwnd == TabGroup.Placeholder(group.PendingCount - 1)
-            : layout[index].Hwnd == group.Active;
-        bool IsHovered(int index) => index == hoverIndex && !TabGroup.IsPlaceholder(layout[index].Hwnd);
+        bool IsActive(int index) =>
+            group.PendingCount > 0
+                ? layout[index].Hwnd == TabGroup.Placeholder(group.PendingCount - 1)
+                : layout[index].Hwnd == group.Active;
+        bool IsHovered(int index) =>
+            index == hoverIndex && !TabGroup.IsPlaceholder(layout[index].Hwnd);
         bool IsHighlighted(int index) => IsActive(index) || IsHovered(index);
 
         using (var separator = new SolidBrush(palette.Separator))
@@ -325,7 +380,13 @@ internal sealed class TabStrip : Form, IAnimated
                 var x = (layout[i].Tab.Right + layout[i + 1].Tab.Left) / 2;
                 var height = S(16);
                 var tab = layout[i].Tab;
-                graphics.FillRectangle(separator, x, tab.Top + (tab.Height - height) / 2, Math.Max(1, S(1)), height);
+                graphics.FillRectangle(
+                    separator,
+                    x,
+                    tab.Top + (tab.Height - height) / 2,
+                    Math.Max(1, S(1)),
+                    height
+                );
             }
         }
 
@@ -336,34 +397,68 @@ internal sealed class TabStrip : Form, IAnimated
             var isPlaceholder = TabGroup.IsPlaceholder(hwnd);
             var isActive = IsActive(i);
             var isHovered = IsHovered(i);
-            var opacity = !motion && group.IsLoading(hwnd) ? StaticLoadingOpacity : InsertProgress(hwnd);
-            Color Fade(Color color) => opacity >= 1.0 ? color : Blend(color, palette.Background, opacity);
+            var opacity =
+                !motion && group.IsLoading(hwnd) ? StaticLoadingOpacity : InsertProgress(hwnd);
+            Color Fade(Color color) =>
+                opacity >= 1.0 ? color : Blend(color, palette.Background, opacity);
 
             if (isActive)
-                FillRounded(graphics, Fade(palette.ActiveBackground), tab, palette.ActiveOutline.IsEmpty ? default : Fade(palette.ActiveOutline));
+                FillRounded(
+                    graphics,
+                    Fade(palette.ActiveBackground),
+                    tab,
+                    palette.ActiveOutline.IsEmpty ? default : Fade(palette.ActiveOutline)
+                );
             else if (isHovered)
                 FillRounded(graphics, Fade(palette.HoverBackground), tab);
-            DrawShimmer(graphics, tab, ShimmerIntensity(hwnd, now), now - ShimmerStart(hwnd) - InsertMilliseconds);
+            DrawShimmer(
+                graphics,
+                tab,
+                ShimmerIntensity(hwnd, now),
+                now - ShimmerStart(hwnd) - InsertMilliseconds
+            );
 
             var textRight = isActive || isHovered ? close.Left - S(4) : tab.Right - S(10);
             var nameBounds = Rectangle.FromLTRB(tab.Left + S(10), tab.Top, textRight, tab.Bottom);
             var nameSize = LabelText.NameSize(scale);
-            var nameColor = isActive ? palette.ActiveText : isHovered ? palette.HoverText : palette.InactiveText;
-            var fill = isActive ? palette.ActiveBackground : isHovered ? palette.HoverBackground : palette.Background;
+            var nameColor =
+                isActive ? palette.ActiveText
+                : isHovered ? palette.HoverText
+                : palette.InactiveText;
+            var fill =
+                isActive ? palette.ActiveBackground
+                : isHovered ? palette.HoverBackground
+                : palette.Background;
             runs.Add(new TextRun(label.Name, nameSize, nameBounds, Fade(nameColor)));
 
             if (label.Detail.Length > 0)
             {
                 var nameWidth = LabelText.Width(label.Name, nameSize);
-                var detailBounds = Rectangle.FromLTRB(nameBounds.Left + nameWidth + S(6), tab.Top, textRight, tab.Bottom);
+                var detailBounds = Rectangle.FromLTRB(
+                    nameBounds.Left + nameWidth + S(6),
+                    tab.Top,
+                    textRight,
+                    tab.Bottom
+                );
                 if (detailBounds.Width > S(12))
-                    runs.Add(new TextRun(label.Detail, LabelText.DetailSize(scale), detailBounds, Fade(Palette.Detail(nameColor, fill))));
+                    runs.Add(
+                        new TextRun(
+                            label.Detail,
+                            LabelText.DetailSize(scale),
+                            detailBounds,
+                            Fade(Palette.Detail(nameColor, fill))
+                        )
+                    );
             }
 
             if ((isActive || isHovered) && !isPlaceholder)
             {
                 if (isHovered && hoverClose)
-                    FillRounded(graphics, isActive ? palette.ButtonHover : palette.HoverButton, close);
+                    FillRounded(
+                        graphics,
+                        isActive ? palette.ButtonHover : palette.HoverButton,
+                        close
+                    );
                 DrawGlyph(graphics, close, Fade(nameColor), cross: true);
             }
         }
@@ -375,7 +470,10 @@ internal sealed class TabStrip : Form, IAnimated
 
         if (dropIndex >= 0 && layout.Count > 0)
         {
-            var edge = dropIndex < layout.Count ? layout[dropIndex].Tab.Left - S(1) : layout[^1].Tab.Right + S(1);
+            var edge =
+                dropIndex < layout.Count
+                    ? layout[dropIndex].Tab.Left - S(1)
+                    : layout[^1].Tab.Right + S(1);
             var tab = layout[0].Tab;
             using var marker = new SolidBrush(palette.ActiveText);
             graphics.FillRectangle(marker, edge - S(1), tab.Top, Math.Max(2, S(2)), tab.Height);
@@ -410,7 +508,11 @@ internal sealed class TabStrip : Form, IAnimated
         if (e.Button != MouseButtons.Left)
             return;
         var index = IndexAt(e.Location);
-        if (index < 0 || TabGroup.IsPlaceholder(layout[index].Hwnd) || layout[index].Close.Contains(e.Location))
+        if (
+            index < 0
+            || TabGroup.IsPlaceholder(layout[index].Hwnd)
+            || layout[index].Close.Contains(e.Location)
+        )
             return;
 
         dragIndex = index;
@@ -424,12 +526,18 @@ internal sealed class TabStrip : Form, IAnimated
         Arrange();
         if (dragIndex >= 0 && e.Button == MouseButtons.Left)
         {
-            if (!dragging && dragIndex < layout.Count
-                && (Math.Abs(e.X - dragOrigin.X) > S(4) || Math.Abs(e.Y - dragOrigin.Y) > S(4)))
+            if (
+                !dragging
+                && dragIndex < layout.Count
+                && (Math.Abs(e.X - dragOrigin.X) > S(4) || Math.Abs(e.Y - dragOrigin.Y) > S(4))
+            )
             {
                 dragging = true;
                 var tab = layout[dragIndex].Tab;
-                group.BeginDrag(layout[dragIndex].Hwnd, new Point(dragOrigin.X - tab.Left, dragOrigin.Y - tab.Top));
+                group.BeginDrag(
+                    layout[dragIndex].Hwnd,
+                    new Point(dragOrigin.X - tab.Left, dragOrigin.Y - tab.Top)
+                );
             }
             return;
         }
@@ -445,7 +553,11 @@ internal sealed class TabStrip : Form, IAnimated
             Invalidate();
         }
 
-        UpdateCard(hovered >= 0 && !TabGroup.IsPlaceholder(layout[hovered].Hwnd) ? layout[hovered].Hwnd : IntPtr.Zero);
+        UpdateCard(
+            hovered >= 0 && !TabGroup.IsPlaceholder(layout[hovered].Hwnd)
+                ? layout[hovered].Hwnd
+                : IntPtr.Zero
+        );
     }
 
     void UpdateCard(IntPtr hwnd)
@@ -481,7 +593,12 @@ internal sealed class TabStrip : Form, IAnimated
         if (text.Length == 0)
             return;
         var tab = layout[index].Tab;
-        card.ShowBelow(new Rectangle(bounds.X + tab.X, bounds.Y + tab.Y, tab.Width, tab.Height), text, palette, scale);
+        card.ShowBelow(
+            new Rectangle(bounds.X + tab.X, bounds.Y + tab.Y, tab.Width, tab.Height),
+            text,
+            palette,
+            scale
+        );
     }
 
     void HideCard()
@@ -546,7 +663,15 @@ internal sealed class TabStrip : Form, IAnimated
         while (above != IntPtr.Zero && !Native.IsWindowVisible(above))
             above = Native.GetWindow(above, Native.GW_HWNDPREV);
         if (above != IntPtr.Zero)
-            Native.SetWindowPos(Handle, Native.HWND_TOP, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
+            Native.SetWindowPos(
+                Handle,
+                Native.HWND_TOP,
+                0,
+                0,
+                0,
+                0,
+                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE
+            );
     }
 
     void UpdatePassThrough()
@@ -575,9 +700,14 @@ internal sealed class TabStrip : Form, IAnimated
     void Arrange()
     {
         layout.Clear();
-        var tabs = group.PendingCount > 0
-            ? group.Tabs.Concat(Enumerable.Range(0, group.PendingCount).Select(TabGroup.Placeholder)).ToList()
-            : group.Tabs;
+        var tabs =
+            group.PendingCount > 0
+                ? group
+                    .Tabs.Concat(
+                        Enumerable.Range(0, group.PendingCount).Select(TabGroup.Placeholder)
+                    )
+                    .ToList()
+                : group.Tabs;
         var area = ClientSize.Height - topInset;
         var height = Math.Min(S(24), area - S(4));
         if ((area - height) % 2 != 0)
@@ -586,7 +716,12 @@ internal sealed class TabStrip : Form, IAnimated
         var gap = S(tabGap);
         var closeSize = S(18);
         var plusSize = S(22);
-        var labels = tabs.Select(hwnd => TitleParser.Label(TabGroup.IsPlaceholder(hwnd) ? "Visual Studio Code" : Win.Title(hwnd))).ToList();
+        var labels = tabs.Select(hwnd =>
+                TitleParser.Label(
+                    TabGroup.IsPlaceholder(hwnd) ? "Visual Studio Code" : Win.Title(hwnd)
+                )
+            )
+            .ToList();
         var widths = labels.Select(TabWidth).ToList();
 
         var x = TabStart;
@@ -599,7 +734,12 @@ internal sealed class TabStrip : Form, IAnimated
             var progress = InsertProgress(tabs[i]);
             var width = (int)Math.Round(widths[i] * progress);
             var tab = new Rectangle(x, top, width, height);
-            var close = new Rectangle(tab.Right - closeSize - S(3), top + (height - closeSize) / 2, closeSize, closeSize);
+            var close = new Rectangle(
+                tab.Right - closeSize - S(3),
+                top + (height - closeSize) / 2,
+                closeSize,
+                closeSize
+            );
             layout.Add((tabs[i], tab, close, labels[i]));
             x += width + (int)Math.Round(gap * progress);
         }
@@ -619,10 +759,19 @@ internal sealed class TabStrip : Form, IAnimated
             appIconKey = (path, size);
         }
         if (appIcon is not null)
-            graphics.DrawIcon(appIcon, new Rectangle((S(AppIconSlotDip) - size) / 2, (ClientSize.Height - size) / 2, size, size));
+            graphics.DrawIcon(
+                appIcon,
+                new Rectangle(
+                    (S(AppIconSlotDip) - size) / 2,
+                    (ClientSize.Height - size) / 2,
+                    size,
+                    size
+                )
+            );
     }
 
-    int TabWidth(TabLabel label) => Math.Clamp(PreferredWidth(label) + S(18) + S(18), S(110), S(320));
+    int TabWidth(TabLabel label) =>
+        Math.Clamp(PreferredWidth(label) + S(18) + S(18), S(110), S(320));
 
     int PreferredWidth(TabLabel label)
     {
@@ -638,7 +787,9 @@ internal sealed class TabStrip : Form, IAnimated
     {
         Arrange();
         var x = screenX - ScreenBounds.Left;
-        var index = layout.FindIndex(entry => x < (insert ? entry.Tab.Left + entry.Tab.Width / 2 : entry.Tab.Right));
+        var index = layout.FindIndex(entry =>
+            x < (insert ? entry.Tab.Left + entry.Tab.Width / 2 : entry.Tab.Right)
+        );
         if (index >= 0)
             return index;
         return insert ? layout.Count : Math.Max(0, layout.Count - 1);
@@ -665,7 +816,9 @@ internal sealed class TabStrip : Form, IAnimated
     {
         if (bounds.Width <= 1 || bounds.Height <= 1)
             return;
-        var outline = border.IsEmpty ? bounds : new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
+        var outline = border.IsEmpty
+            ? bounds
+            : new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
         using var path = RoundedPath(outline);
         using var brush = new SolidBrush(color);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -686,13 +839,25 @@ internal sealed class TabStrip : Form, IAnimated
             return;
         var phase = elapsed % ShimmerCycleMilliseconds / (double)ShimmerCycleMilliseconds;
         var band = Math.Max(S(48), tab.Width / 2);
-        var left = tab.Left - band + (int)Math.Round((tab.Width + band) * CubicBezier(phase, 0.4, 0, 0.6, 1));
+        var left =
+            tab.Left
+            - band
+            + (int)Math.Round((tab.Width + band) * CubicBezier(phase, 0.4, 0, 0.6, 1));
         var bandBounds = new Rectangle(left, tab.Top, band, tab.Height);
         var clear = Color.FromArgb(0, palette.Shimmer);
         var peak = Color.FromArgb((int)Math.Round(255 * intensity), palette.Shimmer);
-        using var brush = new LinearGradientBrush(bandBounds, clear, clear, LinearGradientMode.Horizontal)
+        using var brush = new LinearGradientBrush(
+            bandBounds,
+            clear,
+            clear,
+            LinearGradientMode.Horizontal
+        )
         {
-            InterpolationColors = new ColorBlend { Colors = [clear, peak, clear], Positions = [0f, 0.5f, 1f] },
+            InterpolationColors = new ColorBlend
+            {
+                Colors = [clear, peak, clear],
+                Positions = [0f, 0.5f, 1f],
+            },
         };
         using var clip = RoundedPath(inner);
         var state = graphics.Save();
@@ -703,7 +868,8 @@ internal sealed class TabStrip : Form, IAnimated
 
     static double CubicBezier(double x, double x1, double y1, double x2, double y2)
     {
-        double low = 0, high = 1;
+        double low = 0,
+            high = 1;
         for (var i = 0; i < 20; i++)
         {
             var t = (low + high) / 2;
@@ -718,10 +884,12 @@ internal sealed class TabStrip : Form, IAnimated
     static double Bezier(double t, double first, double second) =>
         3 * (1 - t) * (1 - t) * t * first + 3 * (1 - t) * t * t * second + t * t * t;
 
-    static Color Blend(Color color, Color toward, double amount) => Color.FromArgb(
-        (int)Math.Round(toward.R + (color.R - toward.R) * amount),
-        (int)Math.Round(toward.G + (color.G - toward.G) * amount),
-        (int)Math.Round(toward.B + (color.B - toward.B) * amount));
+    static Color Blend(Color color, Color toward, double amount) =>
+        Color.FromArgb(
+            (int)Math.Round(toward.R + (color.R - toward.R) * amount),
+            (int)Math.Round(toward.G + (color.G - toward.G) * amount),
+            (int)Math.Round(toward.B + (color.B - toward.B) * amount)
+        );
 
     void DrawGlyph(Graphics graphics, Rectangle bounds, Color color, bool cross)
     {

@@ -5,14 +5,27 @@ namespace VsCodeTabs;
 
 internal readonly record struct TitleColors(Color Background, Color Foreground, Color Edge);
 
-internal readonly record struct TitleBar(int Top, int Height, int LeftInset, int RightInset, TitleColors Colors, bool TextBeforeButtons = false);
+internal readonly record struct TitleBar(
+    int Top,
+    int Height,
+    int LeftInset,
+    int RightInset,
+    TitleColors Colors,
+    bool TextBeforeButtons = false
+);
 
 internal static class TitleBarProbe
 {
     const int Tolerance = 30;
     const int ButtonGapDip = 60;
 
-    public static TitleBar? Measure(IntPtr hwnd, Rectangle visible, float scale, Rectangle exclude, int textHeight = 0)
+    public static TitleBar? Measure(
+        IntPtr hwnd,
+        Rectangle visible,
+        float scale,
+        Rectangle exclude,
+        int textHeight = 0
+    )
     {
         int S(int value) => (int)Math.Round(value * scale);
 
@@ -22,8 +35,15 @@ internal static class TitleBarProbe
         var originY = visible.Top - outer.Top;
         var width = visible.Width;
         var height = Math.Min(S(160), visible.Height);
-        if (outer.Width <= 0 || outer.Height <= 0 || width <= S(200) || originX < 0 || originY < 0
-            || originX + width > outer.Width || originY + height > outer.Height)
+        if (
+            outer.Width <= 0
+            || outer.Height <= 0
+            || width <= S(200)
+            || originX < 0
+            || originY < 0
+            || originX + width > outer.Width
+            || originY + height > outer.Height
+        )
             return null;
 
         var pixels = Capture(hwnd, outer.Size, new Rectangle(originX, originY, width, height));
@@ -37,32 +57,42 @@ internal static class TitleBarProbe
         var columns = Enumerable.Range(0, width).Where(x => !IsExcluded(x)).ToList();
 
         var probeRow = S(6);
-        var background = columns.Select(x => At(x, probeRow))
-            .GroupBy(pixel => pixel).MaxBy(group => group.Count())!.Key;
+        var background = columns
+            .Select(x => At(x, probeRow))
+            .GroupBy(pixel => pixel)
+            .MaxBy(group => group.Count())!
+            .Key;
         bool IsBackground(int pixel) => Distance(pixel, background) <= Tolerance;
 
         var candidates = columns.Where(x => IsBackground(At(x, probeRow))).ToList();
         if (candidates.Count == 0)
             return null;
 
-        var top = Mode(candidates.Select(x =>
-        {
-            var y = probeRow;
-            while (y > 0 && IsBackground(At(x, y - 1)))
-                y--;
-            return y;
-        }).ToList());
+        var top = Mode(
+            candidates
+                .Select(x =>
+                {
+                    var y = probeRow;
+                    while (y > 0 && IsBackground(At(x, y - 1)))
+                        y--;
+                    return y;
+                })
+                .ToList()
+        );
 
         var bottom = top + (CaptionHeight(At, width, height, top, S, IsBackground) ?? 0);
         if (bottom == top)
         {
-            var heights = candidates.Select(x =>
-            {
-                var y = probeRow;
-                while (y + 1 < height && IsBackground(At(x, y + 1)))
-                    y++;
-                return y + 1 - top;
-            }).Where(span => span >= S(16) && span <= S(60)).ToList();
+            var heights = candidates
+                .Select(x =>
+                {
+                    var y = probeRow;
+                    while (y + 1 < height && IsBackground(At(x, y + 1)))
+                        y++;
+                    return y + 1 - top;
+                })
+                .Where(span => span >= S(16) && span <= S(60))
+                .ToList();
             if (heights.Count == 0)
                 return null;
             bottom = top + Mode(heights);
@@ -95,11 +125,15 @@ internal static class TitleBarProbe
         if (leftEnd == 0 || rightStart == width)
             return null;
 
-        var edge = bottom < height
-            ? Color.FromArgb(Mode(Enumerable.Range(0, width).Select(x => At(x, bottom)).ToList()))
-            : Color.Empty;
+        var edge =
+            bottom < height
+                ? Color.FromArgb(
+                    Mode(Enumerable.Range(0, width).Select(x => At(x, bottom)).ToList())
+                )
+                : Color.Empty;
 
-        var glyphs = columns.Where(x => x >= rightStart)
+        var glyphs = columns
+            .Where(x => x >= rightStart)
             .SelectMany(x => Enumerable.Range(top, bottom - top).Select(y => At(x, y)))
             .Where(pixel => !IsBackground(pixel))
             .ToList();
@@ -107,16 +141,32 @@ internal static class TitleBarProbe
         if (glyphs.Count > 0)
         {
             var strongest = glyphs.Max(pixel => Distance(pixel, background));
-            foreground = Color.FromArgb(Mode(glyphs.Where(pixel => Distance(pixel, background) * 4 >= strongest * 3).ToList()));
+            foreground = Color.FromArgb(
+                Mode(
+                    glyphs.Where(pixel => Distance(pixel, background) * 4 >= strongest * 3).ToList()
+                )
+            );
         }
 
         var coverText = textSeen || textHeight == bottom - top;
         var margin = coverText ? S(8) : Math.Max(S(ButtonGapDip) + S(8), (bottom - top) * 4 / 3);
-        return new TitleBar(top, bottom - top, leftEnd + S(8), width - rightStart + margin,
-            new TitleColors(Color.FromArgb(background), foreground, edge), textSeen);
+        return new TitleBar(
+            top,
+            bottom - top,
+            leftEnd + S(8),
+            width - rightStart + margin,
+            new TitleColors(Color.FromArgb(background), foreground, edge),
+            textSeen
+        );
     }
 
-    internal static (int Start, bool TextSeen) ButtonsStart(bool[] occupied, int width, int barHeight, int stripEdge, Func<int, int> s)
+    internal static (int Start, bool TextSeen) ButtonsStart(
+        bool[] occupied,
+        int width,
+        int barHeight,
+        int stripEdge,
+        Func<int, int> s
+    )
     {
         var hole = Math.Max(s(4), barHeight / 6);
         var textWidth = barHeight * 3 / 2;
@@ -164,7 +214,12 @@ internal static class TitleBarProbe
     public static int? ScreenCaption(Rectangle window, int top, float scale, Color background)
     {
         int S(int value) => (int)Math.Round(value * scale);
-        var region = new Rectangle(window.Right - S(28), window.Top, S(28), Math.Min(S(160), window.Height));
+        var region = new Rectangle(
+            window.Right - S(28),
+            window.Top,
+            S(28),
+            Math.Min(S(160), window.Height)
+        );
         if (region.Width <= 0 || region.Height <= 0)
             return null;
         using var bitmap = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppRgb);
@@ -172,11 +227,24 @@ internal static class TitleBarProbe
             graphics.CopyFromScreen(region.Location, Point.Empty, region.Size);
         var pixels = Pixels(bitmap, new Rectangle(Point.Empty, region.Size));
         var reference = background.ToArgb();
-        return CaptionHeight((x, y) => pixels[y * region.Width + x], region.Width, region.Height, top, S,
-            pixel => Distance(pixel, reference) <= Tolerance);
+        return CaptionHeight(
+            (x, y) => pixels[y * region.Width + x],
+            region.Width,
+            region.Height,
+            top,
+            S,
+            pixel => Distance(pixel, reference) <= Tolerance
+        );
     }
 
-    internal static int? CaptionHeight(Func<int, int, int> at, int width, int height, int top, Func<int, int> s, Func<int, bool> isBackground)
+    internal static int? CaptionHeight(
+        Func<int, int, int> at,
+        int width,
+        int height,
+        int top,
+        Func<int, int> s,
+        Func<int, bool> isBackground
+    )
     {
         bool HasGlyph(int y)
         {
@@ -204,7 +272,11 @@ internal static class TitleBarProbe
 
     static int[]? Capture(IntPtr hwnd, Size size, Rectangle region)
     {
-        using var bitmap = new Bitmap(Math.Min(size.Width, region.Right), Math.Min(size.Height, region.Bottom), PixelFormat.Format32bppRgb);
+        using var bitmap = new Bitmap(
+            Math.Min(size.Width, region.Right),
+            Math.Min(size.Height, region.Bottom),
+            PixelFormat.Format32bppRgb
+        );
         using (var graphics = Graphics.FromImage(bitmap))
         {
             var dc = graphics.GetHdc();
@@ -244,5 +316,6 @@ internal static class TitleBarProbe
         + Math.Abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF))
         + Math.Abs((a & 0xFF) - (b & 0xFF));
 
-    static int Mode(List<int> values) => values.GroupBy(value => value).MaxBy(group => group.Count())!.Key;
+    static int Mode(List<int> values) =>
+        values.GroupBy(value => value).MaxBy(group => group.Count())!.Key;
 }

@@ -17,7 +17,8 @@ internal static class Program
 
         using var manager = new TabManager();
         Application.ThreadException += (_, e) => Fail(manager, e.Exception);
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(manager, e.ExceptionObject as Exception);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+            Fail(manager, e.ExceptionObject as Exception);
 
         using var menu = new ContextMenuStrip();
         menu.Items.Add("Exit", null, (_, _) => Application.Exit());
@@ -40,12 +41,17 @@ internal static class Program
     {
         using var self = Process.GetCurrentProcess();
         var own = VersionOf(self);
-        var running = Process.GetProcessesByName(self.ProcessName)
+        var running = Process
+            .GetProcessesByName(self.ProcessName)
             .Where(process => process.Id != self.Id && process.SessionId == self.SessionId)
             .ToList();
         try
         {
-            if (own is null || running.Count == 0 || running.Any(process => !(VersionOf(process) < own)))
+            if (
+                own is null
+                || running.Count == 0
+                || running.Any(process => !(VersionOf(process) < own))
+            )
                 return false;
             if (!CommandPipe.Send("handover"))
                 return false;
@@ -90,7 +96,12 @@ internal static class Program
             if (path is null)
                 return null;
             var info = FileVersionInfo.GetVersionInfo(path);
-            return new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart);
+            return new Version(
+                info.FileMajorPart,
+                info.FileMinorPart,
+                info.FileBuildPart,
+                info.FilePrivatePart
+            );
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
         {
@@ -101,7 +112,9 @@ internal static class Program
     static Icon LoadIcon()
     {
         using var stream = typeof(Program).Assembly.GetManifestResourceStream("app.ico");
-        return stream is null ? (Icon)SystemIcons.Application.Clone() : new Icon(stream, SystemInformation.SmallIconSize);
+        return stream is null
+            ? (Icon)SystemIcons.Application.Clone()
+            : new Icon(stream, SystemInformation.SmallIconSize);
     }
 
     static void Fail(TabManager manager, Exception? exception)
@@ -119,8 +132,14 @@ internal static class Program
 
     public static void Log(Exception? exception)
     {
-        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "vscode-tabs");
+        var directory = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "vscode-tabs"
+        );
         Directory.CreateDirectory(directory);
-        File.AppendAllText(Path.Combine(directory, "error.log"), $"{DateTime.Now:O} {exception}{Environment.NewLine}");
+        File.AppendAllText(
+            Path.Combine(directory, "error.log"),
+            $"{DateTime.Now:O} {exception}{Environment.NewLine}"
+        );
     }
 }

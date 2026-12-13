@@ -29,8 +29,12 @@ internal sealed class TabGhost : Form
         get
         {
             var parameters = base.CreateParams;
-            parameters.ExStyle |= Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW | Native.WS_EX_LAYERED
-                | Native.WS_EX_TRANSPARENT | Native.WS_EX_TOPMOST;
+            parameters.ExStyle |=
+                Native.WS_EX_NOACTIVATE
+                | Native.WS_EX_TOOLWINDOW
+                | Native.WS_EX_LAYERED
+                | Native.WS_EX_TRANSPARENT
+                | Native.WS_EX_TOPMOST;
             return parameters;
         }
     }
@@ -44,8 +48,15 @@ internal sealed class TabGhost : Form
     }
 
     public void MoveTo(Point location) =>
-        Native.SetWindowPos(Handle, Native.HWND_TOPMOST, location.X, location.Y, 0, 0,
-            Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+        Native.SetWindowPos(
+            Handle,
+            Native.HWND_TOPMOST,
+            location.X,
+            location.Y,
+            0,
+            0,
+            Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+        );
 
     public void HideGhost()
     {
@@ -63,7 +74,14 @@ internal sealed class TabGhost : Form
         {
             path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 180, 90);
             path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 90);
-            path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
+            path.AddArc(
+                bounds.Right - diameter,
+                bounds.Bottom - diameter,
+                diameter,
+                diameter,
+                0,
+                90
+            );
             path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90);
             path.CloseFigure();
             using var fill = new SolidBrush(palette.Background);
@@ -80,9 +98,21 @@ internal sealed class TabGhost : Form
         if (label.Detail.Length > 0)
         {
             var nameWidth = LabelText.Width(label.Name, nameSize);
-            var detailBounds = Rectangle.FromLTRB(nameBounds.Left + nameWidth + S(6), 0, nameBounds.Right, ClientSize.Height);
+            var detailBounds = Rectangle.FromLTRB(
+                nameBounds.Left + nameWidth + S(6),
+                0,
+                nameBounds.Right,
+                ClientSize.Height
+            );
             if (detailBounds.Width > S(12))
-                runs.Add(new TextRun(label.Detail, LabelText.DetailSize(scale), detailBounds, Palette.Detail(palette.ActiveText, palette.Background)));
+                runs.Add(
+                    new TextRun(
+                        label.Detail,
+                        LabelText.DetailSize(scale),
+                        detailBounds,
+                        Palette.Detail(palette.ActiveText, palette.Background)
+                    )
+                );
         }
         LabelText.Draw(graphics, ClientSize, runs);
     }
