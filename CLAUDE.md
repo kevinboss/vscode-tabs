@@ -1,0 +1,26 @@
+# vscode-tabs
+
+## Commits
+
+- Commit messages follow the `commit` skill (Conventional Commits).
+- Scopes (omit the scope when a change spans many areas):
+  - `extension`: the VS Code extension in `extension/`.
+  - `helper`: the Windows helper in `src/VsCodeTabs`.
+
+## Releases
+
+- Releases follow the `release` skill.
+- The two publishing lanes and the version guard are described under "Releasing" in [CONTRIBUTING.md](CONTRIBUTING.md).
+- The version lives in `extension/package.json` and its lock file.
+  Set it with `npm version <X.Y.Z> --no-git-tag-version` in `extension/`.
+  The csproj stamps the exe's FileVersion from that file, and a newly started exe compares it with the running one to hand over.
+- Stable releases use even minors only, because odd minors belong to the pre-release lane.
+  After `0.2.x` the next feature release is `0.4.0`, never `0.3.0`, and patches within an even minor are unrestricted.
+- Every release adds a `## [X.Y.Z] - YYYY-MM-DD` section at the top of `extension/CHANGELOG.md`, plus its `[X.Y.Z]:` link to the GitHub release at the bottom.
+  The Marketplace shows this file, and `release.yml` fails a tag without the section.
+- Before tagging, `dotnet build src/VsCodeTabs -c Release` must finish without warnings, and `npm ci && npm run package` in `extension/` must build the `.vsix`.
+  Delete that `.vsix` afterwards.
+- Pushing the tag starts the `test` and `release` jobs of the Release workflow, which create the GitHub release with `vscode-tabs-win32-x64-X.Y.Z.vsix` and publish to the Marketplace.
+  Pushing `main` and the tag together also starts a branch run, so `gh run list --workflow=Release` shows two runs.
+- Publishing uses Marketplace Trusted Publishing, so the repository holds no token.
+  The trust policy names `.github/workflows/release.yml`: renaming that file or moving a publish step elsewhere breaks publishing until the policy is updated.
