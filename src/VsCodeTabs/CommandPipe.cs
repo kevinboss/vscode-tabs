@@ -196,8 +196,18 @@ internal static class CommandPipe
         return !Requests.TryRemove(id, out _);
     }
 
-    static async Task<bool> Accepted(TaskCompletionSource request, int milliseconds) =>
-        await Task.WhenAny(request.Task, Task.Delay(milliseconds)) == request.Task;
+    static async Task<bool> Accepted(TaskCompletionSource request, int milliseconds)
+    {
+        try
+        {
+            await request.Task.WaitAsync(TimeSpan.FromMilliseconds(milliseconds));
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+    }
 
     static void Send(IEnumerable<NamedPipeServerStream> servers, string line)
     {
