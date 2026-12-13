@@ -24,26 +24,6 @@ function serve(pipe: string, onConnection: (socket: net.Socket) => void): Promis
   });
 }
 
-interface Deferred<T> {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-  reject: (reason: unknown) => void;
-}
-
-/** A promise with its settle functions, as Promise.withResolvers gives from ES2024 on. */
-function deferred<T>(): Deferred<T> {
-  const settle: Partial<Pick<Deferred<T>, 'resolve' | 'reject'>> = {};
-  const promise = new Promise<T>((resolve, reject) => {
-    settle.resolve = resolve;
-    settle.reject = reject;
-  });
-  return {
-    promise,
-    resolve: (value) => settle.resolve?.(value),
-    reject: (reason) => settle.reject?.(reason),
-  };
-}
-
 /** The first `count` lines the helper side receives on a connection. */
 function readLines(socket: net.Socket, count: number): Promise<string[]> {
   return new Promise((resolve) => {
@@ -61,7 +41,7 @@ function readLines(socket: net.Socket, count: number): Promise<string[]> {
 
 /** Resolves with the lines read on the server's first connection, after `greet` has written to it. */
 function firstConnection(pipe: string, count: number, greet: (socket: net.Socket) => void) {
-  const lines = deferred<string[]>();
+  const lines = Promise.withResolvers<string[]>();
   const server = serve(pipe, (socket) => {
     readLines(socket, count).then(lines.resolve, lines.reject);
     greet(socket);
@@ -77,7 +57,7 @@ test('the listener says hello, passes on trimmed lines and sends while connected
   });
   const server = await helper.server;
   const received: string[] = [];
-  const twoLines = deferred<undefined>();
+  const twoLines = Promise.withResolvers<undefined>();
   const listener: PipeListener = new PipeListener(pipe, {
     hello: () => ['listen', 'prompt 0'],
     line: (text) => {
@@ -100,7 +80,7 @@ test('the listener reconnects after the helper drops it', async () => {
   const pipe = socketPath();
   const server = await serve(pipe, (socket) => socket.destroy());
   const hellos: string[] = [];
-  const second = deferred<undefined>();
+  const second = Promise.withResolvers<undefined>();
   const listener: PipeListener = new PipeListener(pipe, {
     hello: () => {
       hellos.push('listen');
@@ -131,7 +111,7 @@ test('sendCommand delivers one line without the fallback', async () => {
 });
 
 test('sendCommand runs the fallback when nobody listens', async () => {
-  const fallback = deferred<undefined>();
+  const fallback = Promise.withResolvers<undefined>();
   sendCommand(socketPath(), 'next', () => {
     fallback.resolve(undefined);
   });

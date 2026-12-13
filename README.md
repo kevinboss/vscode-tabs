@@ -28,7 +28,7 @@ helper (`vscode-tabs.exe`) that tracks the windows and draws the tab strip.
 
 Install from the
 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=kevinboss.vscode-tabs)
-(Windows x64, VS Code 1.90.0 or later):
+(Windows x64, VS Code 1.123.0 or later):
 
 ```sh
 code --install-extension kevinboss.vscode-tabs
