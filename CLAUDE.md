@@ -6,7 +6,7 @@
 - Scopes (omit the scope when a change spans many areas):
   - `extension`: the VS Code extension in `extension/`.
   - `helper`: the Windows helper in `src/VsCodeTabs`.
-- `.githooks/pre-commit` formats the staged C#, project and XAML files with CSharpier and only checks those with unstaged changes. CI fails on unformatted files. Enable the hook once per clone with `git config core.hooksPath .githooks`.
+- `.githooks/pre-commit` formats the staged C#, project and XAML files with CSharpier and lints the staged extension TypeScript with Oxlint, applying their fixes, but only checks files that also have unstaged changes. CI runs the same checks. Enable the hook once per clone with `git config core.hooksPath .githooks`, and run `npm ci` in `extension/`.
 
 ## Releases
 
@@ -19,7 +19,7 @@
   After `0.2.x` the next feature release is `0.4.0`, never `0.3.0`, and patches within an even minor are unrestricted.
 - Every release adds a `## [X.Y.Z] - YYYY-MM-DD` section at the top of `extension/CHANGELOG.md`, plus its `[X.Y.Z]:` link to the GitHub release at the bottom.
   The Marketplace shows this file, and `release.yml` fails a tag without the section.
-- Before tagging, `dotnet build src/VsCodeTabs -c Release` must finish without warnings, and `npm ci && npm run package` in `extension/` must build the `.vsix`.
+- Before tagging, `dotnet build src/VsCodeTabs -c Release` must finish without warnings, `npm run lint` and `npm test` in `extension/` must pass, and `npm ci && npm run package` there must build the `.vsix`.
   Delete that `.vsix` afterwards.
 - Pushing the tag starts the `test` and `release` jobs of the Release workflow, which create the GitHub release with `vscode-tabs-win32-x64-X.Y.Z.vsix` and publish to the Marketplace.
   Pushing `main` and the tag together also starts a branch run, so `gh run list --workflow=Release` shows two runs.

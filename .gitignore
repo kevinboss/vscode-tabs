@@ -2,3 +2,4 @@ bin/
 obj/
 *.vsix
 node_modules/
+extension/out/

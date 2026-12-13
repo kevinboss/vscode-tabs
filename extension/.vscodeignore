@@ -1,3 +1,6 @@
-.vscodeignore
 node_modules/**
 *.vsix
+src/**
+out/**/*.test.js
+tsconfig.json
+.oxlintrc.json

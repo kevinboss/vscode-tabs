@@ -29,6 +29,15 @@ jobs:
           dotnet csharpier check .
       - name: Unit tests
         run: dotnet test --project tests/VsCodeTabs.Tests
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Extension lint and tests
+        working-directory: extension
+        run: |
+          npm ci
+          npm run lint
+          npm test
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

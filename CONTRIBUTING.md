@@ -17,8 +17,9 @@ npm install
 npm run vscode:prepublish
 ```
 
-`vscode:prepublish` runs `dotnet publish ../src/VsCodeTabs` for `win-x64` as a
-self-contained, compressed single-file executable and reads the assembly version
+`vscode:prepublish` compiles the extension's TypeScript from `src/` into `out/`
+with `tsc`, then runs `dotnet publish ../src/VsCodeTabs` for `win-x64` to build a
+self-contained, compressed single-file executable whose assembly version comes
 from `extension/package.json`.
 
 Package the `win32-x64` `.vsix` (which runs `vscode:prepublish` first):
@@ -29,7 +30,20 @@ npm run package
 
 ## Testing and debugging
 
-Run the unit tests on Windows:
+Lint and test the extension on any platform:
+
+```sh
+cd extension
+npm run lint
+npm test
+```
+
+`npm run lint` runs Oxlint with type-aware rules, and `npm test` compiles and
+runs the `node:test` suites next to the sources (`src/**/*.test.ts`). They cover
+the pipe protocol and connection, the theme colours and layout values, the JSONC
+parser and the required settings, and need no VS Code.
+
+Run the helper's unit tests on Windows:
 
 ```sh
 dotnet test --project tests/VsCodeTabs.Tests
@@ -74,8 +88,13 @@ helper restores all stashed windows and exits.
 
 ## Repository layout
 
-- `extension/` — the VS Code extension (`extension.js`, `package.json`,
-  `README.md`, `CHANGELOG.md`, `icon.png`, `LICENSE`, `.vscodeignore`). On
+- `extension/` — the VS Code extension (`src/`, compiled to `out/`,
+  `package.json`, `README.md`, `CHANGELOG.md`, `icon.png`, `LICENSE`,
+  `.vscodeignore`). `src/extension.ts` wires the parts together: `pipe/` holds the
+  protocol and the connections to the helper, `window/` holds what the window
+  reports, `theme/` holds the colours and layout values, `settings/` holds the
+  required settings, and `helper.ts` starts the helper. Only the modules that
+  call VS Code import `vscode`. On
   Windows it activates on `onStartupFinished`, prompts for the four required
   settings, binds `Ctrl+Tab` and `Ctrl+Shift+Tab` to `vscodeTabs.nextTab` and
   `vscodeTabs.previousTab`, spawns `bin/vscode-tabs.exe` (or

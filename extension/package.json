@@ -28,9 +28,12 @@
   "categories": [
     "Other"
   ],
-  "main": "./extension.js",
+  "main": "./out/extension.js",
   "scripts": {
-    "vscode:prepublish": "dotnet publish ../src/VsCodeTabs -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o bin",
+    "compile": "tsc -p .",
+    "lint": "oxlint --type-aware --deny-warnings src",
+    "test": "npm run compile && node --test \"out/**/*.test.js\"",
+    "vscode:prepublish": "npm run compile && dotnet publish ../src/VsCodeTabs -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o bin",
     "package": "vsce package --target win32-x64 --no-dependencies"
   },
   "activationEvents": [
@@ -77,6 +80,11 @@
     }
   },
   "devDependencies": {
-    "@vscode/vsce": "^4.1.1"
+    "@types/node": "^24.19.5",
+    "@types/vscode": "1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "oxlint": "^1.97.0",
+    "oxlint-tsgolint": "^7.0.2009",
+    "typescript": "^7.0.2"
   }
 }
