@@ -26,27 +26,30 @@ export class PipeListener {
     }
     const socket = net.connect(this.pipe);
     const openedAt = Date.now();
-    let buffer = '';
+    const received = { partial: '' };
     this.socket = socket;
     socket.setEncoding('utf8');
     socket.on('connect', () => {
       socket.write(this.handlers.hello().map((line) => `${line}\n`).join(''));
     });
     socket.on('data', (chunk: string) => {
-      buffer += chunk;
-      let end;
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        this.handlers.line(buffer.slice(0, end).trim());
-        buffer = buffer.slice(end + 1);
+      const lines = (received.partial + chunk).split('\n');
+      received.partial = lines.pop() ?? '';
+      for (const line of lines) {
+        this.handlers.line(line.trim());
       }
     });
-    socket.on('error', () => {});
+    socket.on('error', () => {
+      // A failed or dropped connection also emits 'close', which reconnects.
+    });
     socket.on('close', () => {
       if (this.stopped) {
         return;
       }
       this.delay = reconnectDelay(this.delay, Date.now() - openedAt);
-      this.timer = setTimeout(() => this.start(), this.delay);
+      this.timer = setTimeout(() => {
+        this.start();
+      }, this.delay);
     });
   }
 
@@ -56,8 +59,9 @@ export class PipeListener {
 
   /** Sends lines when connected; while disconnected they are dropped, since the next hello carries the current state. */
   send(...lines: string[]): void {
-    if (this.connected) {
-      this.socket!.write(lines.map((line) => `${line}\n`).join(''));
+    const { socket } = this;
+    if (socket && !socket.connecting && !socket.destroyed) {
+      socket.write(lines.map((line) => `${line}\n`).join(''));
     }
   }
 

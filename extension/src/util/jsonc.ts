@@ -1,29 +1,11 @@
+/**
+ * Strings are matched first so a `//` or `/*` inside one survives; comments and commas before a closing bracket go.
+ * A line comment keeps its newline, and an unterminated block comment runs to the end.
+ */
+const noise = /("(?:\\[\s\S]|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|,(?=\s*[}\]])/g;
+
 /** Parses JSON with comments and trailing commas, the format VS Code theme files use. */
 export function parseJsonc(text: string): unknown {
-  let json = '';
-  for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i < text.length; i++) {
-    const char = text[i];
-    if (char === '"') {
-      const start = i;
-      for (i++; i < text.length && text[i] !== '"'; i++) {
-        if (text[i] === '\\') {
-          i++;
-        }
-      }
-      json += text.slice(start, i + 1);
-    } else if (char === '/' && text[i + 1] === '/') {
-      while (i < text.length && text[i] !== '\n') {
-        i++;
-      }
-      json += '\n';
-    } else if (char === '/' && text[i + 1] === '*') {
-      const end = text.indexOf('*/', i + 2);
-      i = end < 0 ? text.length : end + 1;
-    } else if (char === ',' && /^\s*[}\]]/.test(text.slice(i + 1, i + 200))) {
-      continue;
-    } else {
-      json += char;
-    }
-  }
-  return JSON.parse(json);
+  const body = text.startsWith('\ufeff') ? text.slice(1) : text;
+  return JSON.parse(body.replace(noise, (_match: string, string: string | undefined) => string ?? ''));
 }

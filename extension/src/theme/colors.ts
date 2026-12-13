@@ -1,4 +1,5 @@
 import { opaque, withAlpha } from '../util/color';
+import { isRecord } from '../util/guards';
 import { isHighContrast, ThemeKind } from './kind';
 
 const { Light, Dark, HighContrast, HighContrastLight } = ThemeKind;
@@ -79,7 +80,10 @@ export function chromeColors(colors: Record<string, unknown>, kind: ThemeKind): 
 /** Whether a scoped `colorCustomizations` key such as `[Default Dark*][Monokai]` applies to the named theme. */
 export function scopeMatches(key: string, name: string): boolean {
   return [...key.matchAll(/\[([^\]]+)\]/g)].some(([, pattern]) => {
-    const expression = pattern!.replace(/[.+?^${}()|\\]/g, '\\$&').replace(/\*/g, '.*');
+    if (pattern === undefined) {
+      return false;
+    }
+    const expression = pattern.replace(/[.+?^${}()|\\]/g, '\\$&').replace(/\*/g, '.*');
     return new RegExp(`^${expression}$`).test(name);
   });
 }
@@ -87,8 +91,7 @@ export function scopeMatches(key: string, name: string): boolean {
 /** The user's `workbench.colorCustomizations` that apply to the named theme, scoped ones over unscoped ones. */
 export function customColors(customizations: Record<string, unknown>, name: string): Record<string, unknown> {
   const unscoped = Object.fromEntries(Object.entries(customizations).filter(([key]) => !key.startsWith('[')));
-  const scoped = Object.entries(customizations)
-    .filter(([key, value]) => key.startsWith('[') && typeof value === 'object' && scopeMatches(key, name))
-    .map(([, value]) => value as Record<string, unknown>);
-  return Object.assign(unscoped, ...scoped);
+  return Object.entries(customizations)
+    .flatMap(([key, value]) => (key.startsWith('[') && isRecord(value) && scopeMatches(key, name) ? [value] : []))
+    .reduce<Record<string, unknown>>((merged, scoped) => ({ ...merged, ...scoped }), unscoped);
 }

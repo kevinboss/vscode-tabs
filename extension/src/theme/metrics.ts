@@ -1,3 +1,4 @@
+import { isRecord } from '../util/guards';
 import { isHighContrast, type ThemeKind } from './kind';
 
 export interface LayoutSettings {
@@ -34,7 +35,7 @@ function panelSpacing(settings: LayoutSettings): number {
   if (settings.modernUI !== true || settings.densityLayout === 'compact') {
     return 0;
   }
-  const spacing = (settings.sizeCustomizations as Record<string, unknown> | undefined)?.['panels.spacing'];
+  const spacing = isRecord(settings.sizeCustomizations) ? settings.sizeCustomizations['panels.spacing'] : undefined;
   return typeof spacing === 'number' && Number.isInteger(spacing) && spacing >= 0 && spacing <= 16 ? spacing : 4;
 }
 

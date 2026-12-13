@@ -9,7 +9,8 @@ import * as vscode from 'vscode';
  */
 export function startHelper(context: vscode.ExtensionContext): void {
   const configured = vscode.workspace.getConfiguration('vscodeTabs').get<string>('executable');
-  const executable = configured || path.join(context.extensionPath, 'bin', 'vscode-tabs.exe');
+  const executable =
+    configured !== undefined && configured.length > 0 ? configured : path.join(context.extensionPath, 'bin', 'vscode-tabs.exe');
   if (!fs.existsSync(executable)) {
     return;
   }

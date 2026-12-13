@@ -13,12 +13,12 @@ export function parseRequest(line: string): Request | undefined {
   if (/^go \d+$/.test(line)) {
     return { kind: 'go' };
   }
-  const any = /^new-window-any (\d+)$/.exec(line);
-  if (any) {
-    return { kind: 'new-window-any', id: any[1]! };
+  const any = /^new-window-any (?<id>\d+)$/.exec(line)?.groups;
+  if (any?.id !== undefined) {
+    return { kind: 'new-window-any', id: any.id };
   }
-  const window = /^new-window (\d+) ?(.*)$/.exec(line);
-  return window ? { kind: 'new-window', id: window[1]!, folder: window[2]! } : undefined;
+  const window = /^new-window (?<id>\d+) ?(?<folder>.*)$/.exec(line)?.groups;
+  return window?.id !== undefined ? { kind: 'new-window', id: window.id, folder: window.folder ?? '' } : undefined;
 }
 
 export const claimLine = (id: string): string => `claim ${id}`;

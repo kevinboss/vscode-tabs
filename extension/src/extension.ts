@@ -8,54 +8,62 @@ import { promptForSettings } from './settings/prompt';
 import { currentThemeLine, themeSettings } from './theme/current';
 import { currentFolderLine, currentTitleLine, ownsWindow, willPrompt } from './window/state';
 
-let listener: PipeListener | undefined;
-
 export function activate(context: vscode.ExtensionContext): void {
   if (process.platform !== 'win32') {
     return;
   }
   const pipe = pipeName(os.userInfo().username);
-  let prompt = false;
+  const reported = { prompt: false };
 
-  listener = new PipeListener(pipe, {
+  const listener: PipeListener = new PipeListener(pipe, {
     hello: () => {
-      prompt = willPrompt();
-      return ['listen', currentFolderLine(), currentTitleLine(), currentThemeLine(), promptLine(prompt)];
+      reported.prompt = willPrompt();
+      return ['listen', currentFolderLine(), currentTitleLine(), currentThemeLine(), promptLine(reported.prompt)];
     },
     line: (text) => {
       const request = parseRequest(text);
       if (request?.kind === 'go') {
         void vscode.commands.executeCommand('workbench.action.newWindow');
       } else if (request?.kind === 'new-window-any' || (request?.kind === 'new-window' && ownsWindow(request.folder))) {
-        listener?.send(claimLine(request.id));
+        listener.send(claimLine(request.id));
       }
     },
   });
 
-  const send = (command: string, fallback?: string): void =>
-    sendCommand(pipe, command, fallback ? () => void vscode.commands.executeCommand(fallback) : undefined);
+  const send = (command: string, fallback?: string): void => {
+    sendCommand(
+      pipe,
+      command,
+      fallback
+        ? () => {
+            void vscode.commands.executeCommand(fallback);
+          }
+        : undefined,
+    );
+  };
 
   const reportTheme = (): void => {
-    listener?.send(currentFolderLine(), currentThemeLine());
+    listener.send(currentFolderLine(), currentThemeLine());
     send('theme');
   };
 
   const reportPrompt = (): void => {
     const now = willPrompt();
-    if (now === prompt || !listener?.connected) {
+    if (now === reported.prompt || !listener.connected) {
       return;
     }
-    prompt = now;
+    reported.prompt = now;
     listener.send(promptLine(now));
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('vscodeTabs.nextTab', () =>
-      send('next', 'workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup'),
-    ),
-    vscode.commands.registerCommand('vscodeTabs.previousTab', () =>
-      send('previous', 'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup'),
-    ),
+    { dispose: () => { listener.stop(); } },
+    vscode.commands.registerCommand('vscodeTabs.nextTab', () => {
+      send('next', 'workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup');
+    }),
+    vscode.commands.registerCommand('vscodeTabs.previousTab', () => {
+      send('previous', 'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup');
+    }),
     vscode.window.onDidChangeActiveColorTheme(reportTheme),
     vscode.workspace.onDidChangeWorkspaceFolders(reportTheme),
     vscode.workspace.onDidChangeTextDocument(reportPrompt),
@@ -72,15 +80,11 @@ export function activate(context: vscode.ExtensionContext): void {
         reportPrompt();
       }
       if (event.affectsConfiguration('window.titleSeparator')) {
-        listener?.send(currentTitleLine());
+        listener.send(currentTitleLine());
       }
     }),
   );
   void promptForSettings(context);
   listener.start();
   startHelper(context);
-}
-
-export function deactivate(): void {
-  listener?.stop();
 }

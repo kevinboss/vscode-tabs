@@ -4,3 +4,4 @@ src/**
 out/**/*.test.js
 tsconfig.json
 .oxlintrc.json
+lint/**

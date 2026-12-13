@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { requiredSettings, tabCommands } from './required';
+import { requiredSettings, tabCommands, type RequiredSetting } from './required';
 
-const setting = (name: string) => requiredSettings.find((candidate) => candidate.name === name)!;
+const setting = (name: string): RequiredSetting => {
+  const found = requiredSettings.find((candidate) => candidate.name === name);
+  assert.ok(found);
+  return found;
+};
 
 test('the window settings accept only the values the tab strip needs', () => {
   assert.equal(setting('menuBarVisibility').accepts('compact'), true);

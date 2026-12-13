@@ -38,10 +38,14 @@ npm run lint
 npm test
 ```
 
-`npm run lint` runs Oxlint with type-aware rules, and `npm test` compiles and
-runs the `node:test` suites next to the sources (`src/**/*.test.ts`). They cover
-the pipe protocol and connection, the theme colours and layout values, the JSONC
-parser and the required settings, and need no VS Code.
+`npm run lint` runs Oxlint with type-aware rules: typescript-eslint's
+strict-type-checked and stylistic-type-checked sets, and the bans on `let` and
+`delete` from `lint/house-rules.mjs`.
+
+`npm test` compiles and runs the `node:test` suites next to the sources
+(`src/**/*.test.ts`). They cover the pipe protocol and connection, the theme
+colours and layout values, the JSONC parser and the required settings, and need
+no VS Code.
 
 Run the helper's unit tests on Windows:
 
