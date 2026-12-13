@@ -29,7 +29,7 @@ internal static class Layered
             Native.SelectObject(memoryDc, previous);
             Native.DeleteObject(bitmap);
             Native.DeleteDC(memoryDc);
-            Native.ReleaseDC(IntPtr.Zero, screenDc);
+            _ = Native.ReleaseDC(IntPtr.Zero, screenDc);
         }
     }
 }

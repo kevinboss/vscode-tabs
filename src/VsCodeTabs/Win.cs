@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace VsCodeTabs;
@@ -58,7 +57,7 @@ internal static class Win
 
     public static string? ProcessPath(IntPtr hwnd)
     {
-        Native.GetWindowThreadProcessId(hwnd, out var processId);
+        _ = Native.GetWindowThreadProcessId(hwnd, out var processId);
         if (processPaths.TryGetValue(processId, out var known))
         {
             if (Native.WaitForSingleObject(known.Handle, 0) != Native.WAIT_OBJECT_0)
@@ -95,15 +94,15 @@ internal static class Win
     static string? ImagePath(SafeProcessHandle handle)
     {
         var size = 1024;
-        var buffer = new StringBuilder(size);
-        return Native.QueryFullProcessImageName(handle, 0, buffer, ref size) ? buffer.ToString(0, size) : null;
+        var buffer = new char[size];
+        return Native.QueryFullProcessImageName(handle, 0, buffer, ref size) ? new string(buffer, 0, size) : null;
     }
 
     public static string Title(IntPtr hwnd)
     {
-        var buffer = new StringBuilder(Native.GetWindowTextLength(hwnd) + 1);
-        Native.GetWindowText(hwnd, buffer, buffer.Capacity);
-        return buffer.ToString();
+        var buffer = new char[Native.GetWindowTextLength(hwnd) + 1];
+        var length = Native.GetWindowText(hwnd, buffer, buffer.Length);
+        return new string(buffer, 0, length);
     }
 
     public static bool IsCloaked(IntPtr hwnd) =>
@@ -130,7 +129,7 @@ internal static class Win
         }
         finally
         {
-            Native.ReleaseDC(IntPtr.Zero, dc);
+            _ = Native.ReleaseDC(IntPtr.Zero, dc);
         }
     }
 
@@ -188,8 +187,8 @@ internal static class Win
 
     public static string ClassName(IntPtr hwnd)
     {
-        var buffer = new StringBuilder(64);
-        Native.GetClassName(hwnd, buffer, buffer.Capacity);
-        return buffer.ToString();
+        var buffer = new char[64];
+        var length = Native.GetClassName(hwnd, buffer, buffer.Length);
+        return new string(buffer, 0, length);
     }
 }

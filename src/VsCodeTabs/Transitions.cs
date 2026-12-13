@@ -44,6 +44,6 @@ internal sealed class Transitions : IDisposable
     static void Set(IntPtr hwnd, bool enabled)
     {
         var disabled = enabled ? 0 : 1;
-        Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_TRANSITIONS_FORCEDISABLED, ref disabled, sizeof(int));
+        _ = Native.DwmSetWindowAttribute(hwnd, Native.DWMWA_TRANSITIONS_FORCEDISABLED, ref disabled, sizeof(int));
     }
 }

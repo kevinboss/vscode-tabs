@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace VsCodeTabs;
 
@@ -130,10 +129,10 @@ internal static class Native
     public static extern bool IsZoomed(IntPtr hwnd);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetClassName(IntPtr hwnd, StringBuilder buffer, int maxCount);
+    public static extern int GetClassName(IntPtr hwnd, [Out] char[] buffer, int maxCount);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-    public static extern int GetWindowText(IntPtr hwnd, StringBuilder buffer, int maxCount);
+    public static extern int GetWindowText(IntPtr hwnd, [Out] char[] buffer, int maxCount);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetWindowTextLength(IntPtr hwnd);
@@ -242,7 +241,7 @@ internal static class Native
     public static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, uint processId);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    public static extern bool QueryFullProcessImageName(Microsoft.Win32.SafeHandles.SafeProcessHandle process, uint flags, StringBuilder path, ref int size);
+    public static extern bool QueryFullProcessImageName(Microsoft.Win32.SafeHandles.SafeProcessHandle process, uint flags, [Out] char[] path, ref int size);
 
     [DllImport("kernel32.dll")]
     public static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeProcessHandle handle, uint milliseconds);
