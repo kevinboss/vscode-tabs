@@ -7,7 +7,9 @@ Install the [.NET 10 SDK](https://dotnet.microsoft.com/download)
 `VsCodeTabs.csproj` sets `EnableWindowsTargeting`, so the Windows helper binary
 can also cross-build on Linux.
 
-## Building and packaging
+## Building and testing
+
+### Building and packaging
 
 Install packaging dependencies and build `extension/bin/vscode-tabs.exe`:
 
@@ -28,7 +30,7 @@ Package the `win32-x64` `.vsix` (which runs `vscode:prepublish` first):
 npm run package
 ```
 
-## Testing and debugging
+### Testing and debugging
 
 Lint and test the extension on any platform:
 
@@ -100,10 +102,10 @@ helper restores all stashed windows and exits.
   [docs/design.md](docs/design.md) explains its design decisions.
 - `tests/VsCodeTabs.Tests/`: the helper's unit tests, with captured title bars as fixtures.
 - `docs/`: [usage](docs/usage.md) and [design decisions](docs/design.md).
-- `extension/scripts/publish-version.mts`: the version guard both release lanes run (see [Releasing](#releasing)).
-- `.github/workflows/`: `ci.yml` runs the checks on pull requests, and `release.yml` is the Release workflow (see [Releasing](#releasing)).
+- `extension/scripts/publish-version.mts`: the version guard both release lanes run (see [Releases](#releases)).
+- `.github/workflows/`: `ci.yml` runs the checks on pull requests, and `release.yml` is the Release workflow (see [Releases](#releases)).
 
-## Releasing
+## Releases
 
 The Release workflow (`.github/workflows/release.yml`) starts with the checks in
 `ci.yml` that pull requests also run. It then runs either `release` for stable
@@ -142,3 +144,10 @@ exits with an error in any of these cases:
 - The version is already published on the Marketplace, or is not above the
   highest published version in its `<major>.<minor>.x` lane.
 - The Marketplace version list cannot be read via `vsce show --json`.
+
+## Pull requests
+
+Keep each pull request to one topic.
+Run the checks from [Building and testing](#building-and-testing) before you open it, since CI runs the same checks on every pull request.
+For changes to window handling, also go through the manual checks there on Windows.
+Enable the pre-commit hook once per clone with `git config core.hooksPath .githooks`: it formats the staged C# with CSharpier and lints the staged TypeScript with Oxlint.

@@ -11,7 +11,7 @@
 ## Releases
 
 - Releases follow the `release` skill.
-- The two publishing lanes and the version guard are described under "Releasing" in [CONTRIBUTING.md](CONTRIBUTING.md).
+- The two publishing lanes and the version guard are described under "Releases" in [CONTRIBUTING.md](CONTRIBUTING.md).
 - The version lives in `extension/package.json` and its lock file.
   Set it with `npm version <X.Y.Z> --no-git-tag-version` in `extension/`.
   The csproj stamps the exe's FileVersion from that file, and a newly started exe compares it with the running one to hand over.
