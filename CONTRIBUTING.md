@@ -92,48 +92,16 @@ helper restores all stashed windows and exits.
 
 ## Repository layout
 
-- `extension/` — the VS Code extension (`src/`, compiled to `out/`,
-  `package.json`, `README.md`, `CHANGELOG.md`, `icon.png`, `LICENSE`,
-  `.vscodeignore`). `src/extension.ts` wires the parts together: `pipe/` holds the
-  protocol and the connections to the helper, `window/` holds what the window
-  reports, `theme/` holds the colours and layout values, `settings/` holds the
-  required settings, and `helper.ts` starts the helper. Only the modules that
-  call VS Code import `vscode`. On
-  Windows it activates on `onStartupFinished`, prompts for the four required
-  settings, binds `Ctrl+Tab` and `Ctrl+Shift+Tab` to `vscodeTabs.nextTab` and
-  `vscodeTabs.previousTab`, spawns `bin/vscode-tabs.exe` (or
-  `vscodeTabs.executable` when set), and talks to the helper over the per-user
-  named pipe.
-- `src/VsCodeTabs/` — the .NET 10 WinForms helper (`VsCodeTabs.csproj`,
-  `app.manifest`, `app.ico`, and the C# sources). Tracks `Code.exe` windows with
-  `SetWinEventHook` (`TabManager.cs`, `Win.cs`), manages tab groups, stashing,
-  and DWM transitions (`TabGroup.cs`, `Taskbar.cs`, `Transitions.cs`), draws the
-  title bar overlay and drag ghost (`TabStrip.cs`, `TabGhost.cs`,
-  `TitleBarProbe.cs`, `TitleParser.cs`, `Palette.cs`), and runs the
-  single-instance mutex, tray icon, and named pipe (`Program.cs`,
-  `CommandPipe.cs`, `Native.cs`).
-- `tests/VsCodeTabs.Tests/` — xUnit v3 unit tests for the helper, with captured
-  title bars as fixtures. `global.json` at the root selects
-  Microsoft.Testing.Platform for `dotnet test`.
-- `docs/` — user documentation (`usage.md`) and design notes (`design.md`).
-- `scripts/publish-version.mjs` — version guard called by the Release workflow
-  for both lanes. Checks that stable versions sit on an even minor and computes
-  pre-release versions as `<major>.<minor + 1>.<commit count>`. Exits with an
-  error on an odd stable minor, a tag that does not match
-  `extension/package.json`, a stable version behind an existing `v*` tag, or a
-  version already on the Marketplace or not above the highest published build in
-  its lane.
-- `.github/workflows/release.yml` — Release workflow. A `test` job runs the unit
-  tests on `windows-latest`, and both publishing jobs wait for it. Each
-  publishing job has its own concurrency group (`marketplace-release`,
-  `marketplace-pre-release`), and both use Marketplace Trusted Publishing
-  (OIDC). A `vX.Y.Z` tag runs the `release` job, which runs
-  `scripts/publish-version.mjs stable`, checks `extension/CHANGELOG.md`,
-  cross-builds the Windows helper on Linux, packages the `win32-x64` `.vsix`,
-  attaches it to a GitHub Release, and publishes to the Marketplace. Every other
-  push to `main` runs the `pre-release` job, skipping tagged commits and commits
-  that change the version in `extension/package.json`, and publishes a
-  `--pre-release` build on the odd minor above the stable version.
+- `extension/`: the VS Code extension.
+  `src/extension.ts` wires together `pipe/`, `window/`, `theme/`, `settings/` and `helper.ts`.
+  `pipe/` holds the protocol and connections to the helper, and `helper.ts` starts the helper.
+  Only the modules that call VS Code import `vscode`.
+- `src/VsCodeTabs/`: the Windows helper (.NET 10, WinForms) that groups VS Code windows into tabs and draws the tab strip.
+  [docs/design.md](docs/design.md) explains its design decisions.
+- `tests/VsCodeTabs.Tests/`: the helper's unit tests, with captured title bars as fixtures.
+- `docs/`: [usage](docs/usage.md) and [design decisions](docs/design.md).
+- `scripts/publish-version.mjs`: the version guard both release lanes run (see [Releasing](#releasing)).
+- `.github/workflows/release.yml`: the Release workflow (see [Releasing](#releasing)).
 
 ## Releasing
 
