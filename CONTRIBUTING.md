@@ -101,12 +101,13 @@ helper restores all stashed windows and exits.
 - `tests/VsCodeTabs.Tests/`: the helper's unit tests, with captured title bars as fixtures.
 - `docs/`: [usage](docs/usage.md) and [design decisions](docs/design.md).
 - `scripts/publish-version.mjs`: the version guard both release lanes run (see [Releasing](#releasing)).
-- `.github/workflows/release.yml`: the Release workflow (see [Releasing](#releasing)).
+- `.github/workflows/`: `ci.yml` runs the checks on pull requests, and `release.yml` is the Release workflow (see [Releasing](#releasing)).
 
 ## Releasing
 
-The Release workflow (`.github/workflows/release.yml`) has two jobs: `release`
-for stable builds and `pre-release` for commits on `main`. Each job has its own
+The Release workflow (`.github/workflows/release.yml`) starts with the checks in
+`ci.yml` that pull requests also run. It then runs either `release` for stable
+builds or `pre-release` for commits on `main`. Each job has its own
 concurrency group, so publishes within a lane run one at a time and a waiting
 pre-release can never cancel a stable release. Both publish to the VS Code
 Marketplace with `vsce publish --oidc` via Marketplace Trusted Publishing (OIDC).

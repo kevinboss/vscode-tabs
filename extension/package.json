@@ -30,7 +30,8 @@
   ],
   "main": "./out/extension.js",
   "scripts": {
-    "compile": "tsc -p .",
+    "clean": "node -e \"require('fs').rmSync('out',{recursive:true,force:true})\"",
+    "compile": "npm run clean && tsc -p .",
     "lint": "oxlint --type-aware --deny-warnings src",
     "test": "npm run compile && node --test \"out/**/*.test.js\"",
     "vscode:prepublish": "npm run compile && dotnet publish ../src/VsCodeTabs -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o bin",

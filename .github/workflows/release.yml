@@ -12,37 +12,19 @@ on:
     tags: ["v*"]
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 jobs:
-  test:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-      - name: Check formatting
-        run: |
-          dotnet tool restore
-          dotnet csharpier check .
-      - name: Unit tests
-        run: dotnet test --project tests/VsCodeTabs.Tests
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - name: Extension lint and tests
-        working-directory: extension
-        run: |
-          npm ci
-          npm run lint
-          npm test
+  checks:
+    uses: ./.github/workflows/ci.yml
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: test
+    needs: checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     concurrency:
       group: marketplace-release
       cancel-in-progress: false
@@ -85,18 +67,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" *.vsix --clobber
+            gh release upload "$GITHUB_REF_NAME" ./*.vsix --clobber
           else
-            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes *.vsix
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes ./*.vsix
           fi
 
       - name: Publish to VS Code Marketplace
-        run: npx vsce publish --oidc --packagePath *.vsix
+        run: |
+          version=$(node -p "require('./package.json').version")
+          vsix="vscode-tabs-win32-x64-$version.vsix"
+          test -f "$vsix"
+
+          on_marketplace() {
+            curl -s -X POST \
+              'https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery' \
+              -H 'Accept: application/json;api-version=3.0-preview.1' \
+              -H 'Content-Type: application/json' \
+              -d '{"filters":[{"criteria":[{"filterType":7,"value":"kevinboss.vscode-tabs"}]}],"flags":16}' \
+              | grep -q "\"version\":\"$version\""
+          }
+
+          for attempt in 1 2 3; do
+            echo "::group::publish attempt $attempt"
+            npx vsce publish --oidc --packagePath "$vsix" && exit 0
+            echo "::endgroup::"
+            on_marketplace && exit 0
+            sleep 30
+          done
+
+          echo "::error::$version did not reach the Marketplace after 3 attempts"
+          exit 1
 
   pre-release:
     if: github.ref == 'refs/heads/main'
-    needs: test
+    needs: checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
       group: marketplace-pre-release
       cancel-in-progress: false
@@ -157,4 +165,4 @@ jobs:
 
       - name: Publish pre-release to VS Code Marketplace
         if: steps.lane.outputs.skip != 'true'
-        run: npx vsce publish --oidc --pre-release --packagePath *.vsix
+        run: npx vsce publish --oidc --pre-release --packagePath ./*.vsix
