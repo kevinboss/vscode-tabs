@@ -230,7 +230,8 @@
     // awaiting is the documented usage.
     {
       "files": [
-        "src/**/*.test.ts"
+        "src/**/*.test.ts",
+        "scripts/**/*.test.mts"
       ],
       "rules": {
         "typescript/no-floating-promises": "off"

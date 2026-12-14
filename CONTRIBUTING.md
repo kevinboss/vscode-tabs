@@ -100,7 +100,7 @@ helper restores all stashed windows and exits.
   [docs/design.md](docs/design.md) explains its design decisions.
 - `tests/VsCodeTabs.Tests/`: the helper's unit tests, with captured title bars as fixtures.
 - `docs/`: [usage](docs/usage.md) and [design decisions](docs/design.md).
-- `scripts/publish-version.mjs`: the version guard both release lanes run (see [Releasing](#releasing)).
+- `extension/scripts/publish-version.mts`: the version guard both release lanes run (see [Releasing](#releasing)).
 - `.github/workflows/`: `ci.yml` runs the checks on pull requests, and `release.yml` is the Release workflow (see [Releasing](#releasing)).
 
 ## Releasing
@@ -121,19 +121,19 @@ after `0.2.0`).
 
 To publish a stable release, bump `extension/package.json` to an even minor, add
 a matching `## [X.Y.Z]` entry in `extension/CHANGELOG.md`, commit, and push a
-`vX.Y.Z` tag. The `release` job runs `scripts/publish-version.mjs stable <tag>`,
+`vX.Y.Z` tag. The `release` job runs `extension/scripts/publish-version.mts stable <tag>`,
 checks the changelog entry, cross-builds `vscode-tabs.exe` on `ubuntu-latest`,
 packages the `win32-x64` `.vsix`, attaches it to a GitHub Release, and publishes
 it to the Marketplace.
 
 Every other push to `main` runs the `pre-release` job. It skips tagged commits
 and commits that change `version` in `extension/package.json` (release commits).
-For all other commits it runs `scripts/publish-version.mjs prerelease`, updates
+For all other commits it runs `extension/scripts/publish-version.mts prerelease`, updates
 the manifest version in the runner workspace, packages the `win32-x64` `.vsix`
 with `vsce package --pre-release`, and publishes it with
 `vsce publish --oidc --pre-release`.
 
-Before packaging, `scripts/publish-version.mjs` checks the target version and
+Before packaging, `extension/scripts/publish-version.mts` checks the target version and
 exits with an error in any of these cases:
 
 - `extension/package.json` has an odd minor version.

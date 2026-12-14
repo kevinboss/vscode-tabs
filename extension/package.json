@@ -31,9 +31,9 @@
   "main": "./out/extension.js",
   "scripts": {
     "clean": "node -e \"require('fs').rmSync('out',{recursive:true,force:true})\"",
-    "compile": "npm run clean && tsc -p .",
-    "lint": "oxlint --type-aware --deny-warnings src",
-    "test": "npm run compile && node --test \"out/**/*.test.js\"",
+    "compile": "npm run clean && tsc -p . && tsc -p scripts",
+    "lint": "oxlint --type-aware --deny-warnings src scripts",
+    "test": "npm run compile && node --test \"out/**/*.test.js\" \"scripts/*.test.mts\"",
     "vscode:prepublish": "npm run compile && dotnet publish ../src/VsCodeTabs -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o bin",
     "package": "vsce package --target win32-x64 --no-dependencies"
   },
@@ -81,7 +81,7 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^24.19.5",
+    "@types/node": "^22.20.8",
     "@types/vscode": "1.120.0",
     "@vscode/vsce": "^4.1.1",
     "oxlint": "^1.97.0",

@@ -42,13 +42,13 @@ jobs:
           global-json-file: global.json
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: extension/package-lock.json
       - run: npm ci
 
       - name: Version must match the tag, sit on an even minor, and be unpublished
-        run: node ../scripts/publish-version.mjs stable "$GITHUB_REF_NAME"
+        run: node scripts/publish-version.mts stable "$GITHUB_REF_NAME"
 
       - name: Changelog must have an entry for this version
         run: |
@@ -143,7 +143,7 @@ jobs:
       - uses: actions/setup-node@v7
         if: steps.lane.outputs.skip != 'true'
         with:
-          node-version: 24
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: extension/package-lock.json
       - if: steps.lane.outputs.skip != 'true'
@@ -153,7 +153,7 @@ jobs:
         if: steps.lane.outputs.skip != 'true'
         id: version
         run: |
-          version=$(node ../scripts/publish-version.mjs prerelease)
+          version=$(node scripts/publish-version.mts prerelease)
           test -n "$version"
           echo "value=$version" >> "$GITHUB_OUTPUT"
 
