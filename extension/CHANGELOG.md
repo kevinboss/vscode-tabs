@@ -4,6 +4,12 @@ All notable changes to the Window Tabs extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-15
+
+### Changed
+- Window Tabs now needs VS Code 1.123 or later. On an older VS Code, the extension stays on 0.16.0.
+- The extension includes the licence notice of the Fluent UI icons it uses.
+
 ## [0.16.0] - 2026-12-11
 
 ### Changed
@@ -135,6 +141,7 @@ First Marketplace release.
 - On first start the extension offers to set the four VS Code settings the tab bar needs.
 - The helper is bundled as a self-contained exe. When the extension updates, the newer exe takes over from the running one without restoring the grouped windows.
 
+[0.18.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.18.0
 [0.16.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.16.0
 [0.14.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.14.0
 [0.12.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.12.0
