@@ -62,25 +62,35 @@ internal static class TitleParser
 
     static int PathStart(string title)
     {
-        for (var i = 0; i + 2 < title.Length; i++)
-        {
-            var boundary = i == 0 || !char.IsAsciiLetterOrDigit(title[i - 1]);
-            if (
-                boundary
-                && char.IsAsciiLetter(title[i])
-                && title[i + 1] == ':'
-                && title[i + 2] is '\\' or '/'
-            )
-                return i;
-            if (
-                (i == 0 || title[i - 1] == ' ')
-                && title[i] == '\\'
-                && title[i + 1] == '\\'
-                && title[i + 2] is not ('\\' or ' ')
-            )
-                return i;
-        }
-        return -1;
+        var paths = Enumerable.Range(0, title.Length).Where(i => IsPathStart(title, i)).ToList();
+        // The editor's part of the title can hold a path too, for example for a local page in the browser.
+        var parts = paths.Where(i => IsPartStart(title, i)).ToList();
+        return parts.Count > 0 ? parts[^1]
+            : paths.Count > 0 ? paths[0]
+            : -1;
+    }
+
+    static bool IsPartStart(string title, int index) =>
+        index == 0
+        || formats.Any(format =>
+            title[..index].EndsWith(format.Separator, StringComparison.Ordinal)
+        );
+
+    static bool IsPathStart(string title, int index)
+    {
+        if (index + 2 >= title.Length)
+            return false;
+        var drive =
+            (index == 0 || !char.IsAsciiLetterOrDigit(title[index - 1]))
+            && char.IsAsciiLetter(title[index])
+            && title[index + 1] == ':'
+            && title[index + 2] is '\\' or '/';
+        var share =
+            (index == 0 || title[index - 1] == ' ')
+            && title[index] == '\\'
+            && title[index + 1] == '\\'
+            && title[index + 2] is not ('\\' or ' ');
+        return drive || share;
     }
 
     static List<string> Parts(string title) =>

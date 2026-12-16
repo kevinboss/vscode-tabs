@@ -83,7 +83,8 @@ windows.
   colours from the first frame. Drop it on a visible strip: it joins. Drop it
   where another app covers a strip: it floats instead.
 - Run "Move Editor into New Window". The floated editor stays a separate
-  window and does not become a tab.
+  window and does not become a tab. Repeat it with a local HTML file open in
+  the built-in browser, whose window title contains a second path.
 - Zoom one window in (`Ctrl+=`) and back (`Ctrl+0`). Within about a second the
   tabs scale with it, every layout button stays visible, and VS Code's own
   window title stays hidden.

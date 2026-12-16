@@ -16,6 +16,7 @@ project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 - The tabs no longer cover the Command Palette's input box, neither before nor right after you apply the settings.
+- Moving a local HTML page from VS Code's built-in browser into a new window no longer turns that window into a tab.
 
 ## [0.18.0] - 2026-12-15
 

@@ -34,7 +34,20 @@ public sealed class TitleParserTests : IDisposable
         "acme.code-workspace",
         "demo"
     )]
-    public void Takes_the_folder_from_the_first_absolute_path(
+    [InlineData(
+        @"Report (/D:/demo/acme/docs/report.html) - D:\demo\acme\docs",
+        @"D:\demo\acme\docs",
+        "docs",
+        "acme"
+    )]
+    [InlineData(
+        @"D:/demo/acme/docs/report.html - D:\demo\acme\docs",
+        @"D:\demo\acme\docs",
+        "docs",
+        "acme"
+    )]
+    [InlineData(@"notes.md [D:\demo\acme\docs", @"D:\demo\acme\docs", "docs", "acme")]
+    public void Takes_the_folder_from_the_path_that_forms_a_title_part(
         string title,
         string folder,
         string name,
