@@ -1,0 +1,92 @@
+name: Spike AOT
+
+on:
+  push:
+    branches: [spike/aot]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Publish probe with Native AOT
+        run: |
+          dotnet publish spikes/AotProbe -c Release -r win-x64 -o out/probe -p:TrimmerSingleWarn=false 2>&1 | Tee-Object out-probe.log
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Publish helper as shipped
+        run: >
+          dotnet publish src/VsCodeTabs -c Release -r win-x64 --self-contained
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:DebugType=none -o out/baseline
+
+      - name: Build reference renderer
+        run: dotnet build spikes/GhostReference -c Release -o out/reference
+
+      - name: Snapshots
+        run: |
+          New-Item -ItemType Directory -Force results | Out-Null
+          function Invoke-Gui($exe, $arguments) {
+            $process = Start-Process -FilePath $exe -ArgumentList $arguments -PassThru
+            if (-not $process.WaitForExit(15000)) { $process.Kill(); throw "$exe timed out" }
+            if ($process.ExitCode) { throw "$exe exited with $($process.ExitCode)" }
+          }
+          foreach ($scale in '1', '1.5') {
+            Invoke-Gui out/probe/aot-probe.exe "--scale $scale --snapshot $PWD/results/probe-$scale.png"
+            Invoke-Gui out/reference/ghost-reference.exe "--scale $scale --snapshot $PWD/results/reference-$scale.png"
+          }
+
+      - name: Sizes and startup
+        run: |
+          function Get-Zipped($path) {
+            $zip = "$env:RUNNER_TEMP/$([IO.Path]::GetFileName($path)).zip"
+            Compress-Archive -Path $path -DestinationPath $zip -CompressionLevel Optimal -Force
+            (Get-Item $zip).Length
+          }
+          $rows = foreach ($exe in 'out/probe/aot-probe.exe', 'out/baseline/vscode-tabs.exe') {
+            [pscustomobject]@{
+              File = $exe
+              Bytes = (Get-Item $exe).Length
+              Zipped = Get-Zipped $exe
+            }
+          }
+          $times = foreach ($run in 1..15) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $process = Start-Process out/probe/aot-probe.exe -ArgumentList '--exit-after-paint' -PassThru
+            if (-not $process.WaitForExit(15000)) { $process.Kill(); throw 'probe did not exit after paint' }
+            $watch.Elapsed.TotalMilliseconds
+          }
+          $sorted = $times | Sort-Object
+          $median = $sorted[[int][Math]::Floor($sorted.Count / 2)]
+          $summary = @(
+            '| File | Bytes | Zipped |'
+            '|---|---:|---:|'
+            $rows | ForEach-Object { "| $($_.File) | $($_.Bytes) | $($_.Zipped) |" }
+            ''
+            "Probe start to first paint and exit, median of 15: $([Math]::Round($median)) ms (min $([Math]::Round($sorted[0])) ms)"
+            ''
+            'AOT compiler warnings:'
+            '```'
+            (Select-String -Path out-probe.log -Pattern 'warning' | ForEach-Object Line | Sort-Object -Unique)
+            '```'
+          )
+          $summary | Out-File results/summary.md
+          $summary | Out-File $env:GITHUB_STEP_SUMMARY -Append
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: spike-aot
+          path: |
+            results/
+            out-probe.log
