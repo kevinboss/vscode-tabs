@@ -21,6 +21,7 @@ internal sealed class TabManager : IDisposable
     readonly Dictionary<(IntPtr Hwnd, bool Focused), TitleColors> titleColors = [];
     readonly Dictionary<bool, TitleColors> lastTitleColors = [];
     readonly Dictionary<string, ThemeHints> themeHints = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> ready = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<object, Host> hosts = [];
     readonly Dictionary<object, TitleFormat> titleFormats = [];
     readonly HashSet<IntPtr> auxiliary = [];
@@ -129,6 +130,12 @@ internal sealed class TabManager : IDisposable
                         themeHints[executable] = ThemeHints.Parse(text);
                 }
             }
+            // A state file without a "ready" list comes from a helper that gives every installation tabs.
+            ready.UnionWith(
+                state["ready"] is JsonArray installations
+                    ? installations.Select(entry => entry?.GetValue<string>()).OfType<string>()
+                    : themeHints.Keys
+            );
         }
         catch (Exception exception)
             when (exception
@@ -154,6 +161,9 @@ internal sealed class TabManager : IDisposable
                         (JsonNode?)JsonValue.Create(entry.Value.Format())
                     )
                 )
+            ),
+            ["ready"] = new JsonArray(
+                ready.Select(entry => (JsonNode?)JsonValue.Create(entry)).ToArray()
             ),
         };
         try
@@ -182,6 +192,91 @@ internal sealed class TabManager : IDisposable
     {
         var known = hosts.GetValueOrDefault(host);
         hosts[host] = known with { Executable = executable, Prompts = prompts };
+    }
+
+    public bool HasTabs(string executable) => ready.Contains(executable);
+
+    /// <summary>
+    /// Records whether a window's user settings leave room for tabs.
+    /// Profiles of one installation can differ, so it has tabs as long as one of its windows reports that they do.
+    /// </summary>
+    public void SetHostReady(object host, string executable, bool isReady)
+    {
+        var known = hosts.GetValueOrDefault(host);
+        hosts[host] = known with { Executable = executable, Ready = isReady };
+        var hasTabs = hosts.Values.Any(other =>
+            other.Ready == true
+            && string.Equals(other.Executable, executable, StringComparison.OrdinalIgnoreCase)
+        );
+        if (!(hasTabs ? ready.Add(executable) : ready.Remove(executable)))
+            return;
+        SaveState();
+        if (hasTabs)
+            ShowTabs(executable);
+        else
+            RemoveTabs(executable);
+    }
+
+    void ShowTabs(string executable)
+    {
+        var members = OpenWindows()
+            .Where(hwnd =>
+                IsFrom(hwnd, executable) && GroupOf(hwnd) is null && !auxiliary.Contains(hwnd)
+            )
+            .ToList();
+        if (members.Count == 0)
+            return;
+        var group = groups.FirstOrDefault(each => each.Tabs.Count == 0) ?? CreateGroup();
+        group.Load(members);
+        var foreground = Native.GetForegroundWindow();
+        ActivateFirst(group, members, foreground);
+        if (group.Contains(foreground))
+            focused = group;
+    }
+
+    void RemoveTabs(string executable)
+    {
+        foreach (
+            var group in groups
+                .Where(group => group.Tabs.Any(hwnd => IsFrom(hwnd, executable)))
+                .ToList()
+        )
+        {
+            if (dragGroup == group)
+                EndDrag();
+            if (focused == group)
+                focused = null;
+            groups.Remove(group);
+            group.Dispose();
+        }
+    }
+
+    static bool IsFrom(IntPtr hwnd, string executable) =>
+        string.Equals(Win.ProcessPath(hwnd), executable, StringComparison.OrdinalIgnoreCase);
+
+    bool IsTabbed(IntPtr hwnd) => Win.ProcessPath(hwnd) is { } executable && HasTabs(executable);
+
+    static List<IntPtr> OpenWindows()
+    {
+        var windows = new List<IntPtr>();
+        Native.EnumWindows(
+            (hwnd, _) =>
+            {
+                if (Native.IsWindowVisible(hwnd) && Win.IsVsCodeMain(hwnd, includeStashed: true))
+                    windows.Add(hwnd);
+                return true;
+            },
+            IntPtr.Zero
+        );
+        return windows;
+    }
+
+    static void ActivateFirst(TabGroup group, List<IntPtr> members, IntPtr foreground)
+    {
+        var shown = members.Where(hwnd => !Win.IsStashed(hwnd)).ToList();
+        var pick = shown.Contains(foreground) ? foreground : shown.Concat(members).FirstOrDefault();
+        if (pick != IntPtr.Zero)
+            group.Activate(pick, focus: false);
     }
 
     public void SetHostTitle(object host, TitleFormat format)
@@ -261,22 +356,14 @@ internal sealed class TabManager : IDisposable
         context = new WindowsFormsSynchronizationContext();
         LoadState();
 
-        var windows = new List<IntPtr>();
-        Native.EnumWindows(
-            (hwnd, _) =>
-            {
-                if (Native.IsWindowVisible(hwnd) && Win.IsVsCodeMain(hwnd, includeStashed: true))
-                    windows.Add(hwnd);
-                return true;
-            },
-            IntPtr.Zero
-        );
+        var windows = OpenWindows();
+        // Parked windows come from a helper that handed over, and only an installation with tabs has any.
+        ready.UnionWith(windows.Where(Win.IsStashed).Select(Win.ProcessPath).OfType<string>());
         var installations = new List<(TabGroup Group, List<IntPtr> Members)>();
         foreach (
-            var members in windows.GroupBy(
-                hwnd => Win.ProcessPath(hwnd) ?? "",
-                StringComparer.OrdinalIgnoreCase
-            )
+            var members in windows
+                .Where(IsTabbed)
+                .GroupBy(hwnd => Win.ProcessPath(hwnd) ?? "", StringComparer.OrdinalIgnoreCase)
         )
             installations.Add((installations.Count == 0 ? first : CreateGroup(), members.ToList()));
         foreach (var (group, members) in installations)
@@ -309,14 +396,7 @@ internal sealed class TabManager : IDisposable
 
         var foreground = Native.GetForegroundWindow();
         foreach (var (group, members) in installations)
-        {
-            var shown = members.Where(hwnd => !Win.IsStashed(hwnd)).ToList();
-            var pick = shown.Contains(foreground)
-                ? foreground
-                : shown.Concat(members).FirstOrDefault();
-            if (pick != IntPtr.Zero)
-                group.Activate(pick, focus: false);
-        }
+            ActivateFirst(group, members, foreground);
         focused = groups.FirstOrDefault(group => group.Contains(foreground)) ?? first;
     }
 
@@ -466,7 +546,11 @@ internal sealed class TabManager : IDisposable
 
         if (evt == Native.EVENT_OBJECT_CREATE)
         {
-            if (groups.Any(group => group.Tabs.Count > 0) && Win.IsVsCodeFrame(hwnd))
+            if (
+                groups.Any(group => group.Tabs.Count > 0)
+                && Win.IsVsCodeFrame(hwnd)
+                && IsTabbed(hwnd)
+            )
                 Transitions.Hold(hwnd, NewWindowQuietMilliseconds);
             return;
         }
@@ -545,7 +629,7 @@ internal sealed class TabManager : IDisposable
                     focused = ownerGroup;
                     ownerGroup.OnOwnedForeground(owner, hwnd);
                 }
-                else if (Win.IsVsCodeMain(hwnd) && !auxiliary.Contains(hwnd))
+                else if (Win.IsVsCodeMain(hwnd) && IsTabbed(hwnd) && !auxiliary.Contains(hwnd))
                 {
                     focused = Target(hwnd);
                     focused.Activate(hwnd, focus: false);
@@ -564,6 +648,7 @@ internal sealed class TabManager : IDisposable
                     group is null
                     && Native.IsWindowVisible(hwnd)
                     && Win.IsVsCodeMain(hwnd)
+                    && IsTabbed(hwnd)
                     && !auxiliary.Contains(hwnd)
                 )
                     Target(hwnd).Activate(hwnd, focus: true);
@@ -737,6 +822,7 @@ internal sealed class TabManager : IDisposable
         string? Executable,
         string? Folder,
         ThemeHints? Hints,
-        bool Prompts
+        bool Prompts,
+        bool? Ready
     );
 }

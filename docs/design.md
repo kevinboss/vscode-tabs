@@ -11,6 +11,21 @@ active window with `SetParent`, and exits after 10 seconds with no tracked
 windows.
 A group only holds windows of one `Code.exe`, so a user install, a system install and a portable copy each get their own groups.
 
+## No tabs until the settings are in place
+
+The helper leaves an installation's windows alone until the four required settings are in place.
+With the command center on, VS Code opens the Command Palette on top of the title bar, where the tab strip would cover its input box.
+
+Each extension host reads the user settings and sends `ready 1` or `ready 0` over its open connection, so that one workspace's setting does not affect every window.
+Profiles of one installation can have different settings, so the installation has tabs as long as one of its windows reports `ready 1`.
+
+The helper saves the result in `state.json`, so after a restart the tabs appear before the extension hosts have connected.
+A `state.json` without that list comes from a version that gave every installation tabs, so every installation in it keeps them until its windows report otherwise.
+
+"Apply" turns off the command center first and then makes the menu bar compact.
+VS Code moves the Command Palette below the title bar only at its next full layout, and removing the menu bar from the title bar causes one, whatever the size or state of the window.
+If the menu bar is already compact, "Apply" first brings it back for a second, long enough for the other windows to read both changes from the settings file.
+
 ## Closing a window closes its group
 
 When a group's active window hides without the tab strip having closed it (the title bar X, `Alt+F4`, `Ctrl+Shift+W` or File > Close Window), the helper posts `WM_CLOSE` to every other tab in the group.
@@ -37,6 +52,7 @@ Keeping these connectionless lets any VS Code window reach the helper without ma
 If connecting fails, `Ctrl+Tab` and `Ctrl+Shift+Tab` fall back to VS Code's built-in recent editor switcher.
 
 The helper also needs to ask an extension host to act, so each extension host keeps one connection open, which it starts with `listen`.
+Over it, the host also reports its folder, title format, theme, whether closing would prompt, and whether the required settings are in place.
 The `+` button sends `new-window <id> <folder>` to every listener.
 The extension host whose first workspace folder or workspace file matches `<folder>` (or, for a window without a local folder, the focused one) replies `accepted <id>` and runs `workbench.action.newWindow`, so the new window opens in the same VS Code instance and profile as the group.
 A window that has only just opened often has no folder and no connected extension host yet, so nobody owns the request.

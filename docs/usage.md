@@ -21,10 +21,12 @@ Version" on the same page.
 ## Getting started
 
 1. Apply the title bar settings. On startup the extension checks four VS Code
-   settings (`window.menuBarVisibility`, `window.commandCenter`, `window.title`,
-   `terminal.integrated.commandsToSkipShell`) and asks to update any that do not
-   match. Choose "Apply" to update your user settings, or "Don't Ask Again" to
-   dismiss the prompt.
+   settings (`window.commandCenter`, `window.menuBarVisibility`, `window.title`,
+   `terminal.integrated.commandsToSkipShell`). If any of them does not match, it
+   asks whether to show your windows as tabs. Choose "Apply" to update your user
+   settings. Until then your windows stay as they are, without tabs. "Don't Ask
+   Again" hides the question for good, and "Window Tabs: Apply Settings" in the
+   Command Palette applies the settings later.
 2. Open your workspaces. The helper (`vscode-tabs.exe`) starts automatically with
    VS Code and groups open VS Code windows into a single tabbed window. New VS
    Code windows join the focused group as tabs.
@@ -65,13 +67,17 @@ Version" on the same page.
 
 ## Required VS Code settings
 
-On startup, the extension checks these four settings and prompts to update any
-that do not match:
+Window Tabs shows tabs only while these four user settings are in place. If you
+change one of them back, the tabs go away and every window returns to the
+desktop. "Window Tabs: Apply Settings" in the Command Palette sets whichever are
+missing:
 
+- `window.commandCenter` — set to `false`. Removes the search box in the middle
+  of the title bar so it does not overlap the tab bar. Turning off the command
+  center also moves the Command Palette below the title bar, where the tabs do
+  not cover it.
 - `window.menuBarVisibility` — set to `"compact"`. Moves the menu bar into the
   menu button on the left so the title bar has horizontal space for tabs.
-- `window.commandCenter` — set to `false`. Removes the search box in the middle
-  of the title bar so it does not overlap the tab bar.
 - `window.title` — must include `${rootPath}` (applied as
   `${dirty}${activeEditorShort}${separator}${rootPath}`). The helper reads the
   window title to display the folder name and its parent folder on each tab, and
@@ -91,8 +97,9 @@ that do not match:
 The extension contributes "Window Tabs: Next Window Tab" (`vscodeTabs.nextTab`)
 and "Window Tabs: Previous Window Tab" (`vscodeTabs.previousTab`), bound to
 `Ctrl+Tab` and `Ctrl+Shift+Tab` on Windows outside Quick Open. Change or remove
-these bindings in VS Code Keyboard Shortcuts. If the helper is not running, the
-commands fall back to VS Code's built-in recent editor switcher.
+these bindings in VS Code Keyboard Shortcuts. If the required
+settings are not in place or the helper is not running, the commands fall back
+to VS Code's built-in recent editor switcher.
 
 ## Known limitations
 

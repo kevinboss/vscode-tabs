@@ -118,6 +118,12 @@ internal static class CommandPipe
                         if (executable is not null)
                             ui.Post(_ => manager.SetHostPrompt(server, executable, prompts), null);
                     }
+                    else if (reply.StartsWith("ready ", StringComparison.Ordinal))
+                    {
+                        var ready = reply["ready ".Length..] == "1";
+                        if (executable is not null)
+                            ui.Post(_ => manager.SetHostReady(server, executable, ready), null);
+                    }
                     else if (reply.StartsWith("folder ", StringComparison.Ordinal))
                     {
                         var folder = reply["folder ".Length..];

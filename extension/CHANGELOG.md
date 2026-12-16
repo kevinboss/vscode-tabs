@@ -4,6 +4,19 @@ All notable changes to the Window Tabs extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- "Window Tabs: Apply Settings" in the Command Palette applies the settings the tabs need, for example after you dismissed the question on first start.
+
+### Changed
+- Your windows stay as they are until the settings Window Tabs needs are in place. On first start the extension asks whether to show your windows as tabs, and they appear as soon as you choose "Apply".
+- If you chose "Don't Ask Again" and used the tabs without those settings, the tabs are gone after this update. Run "Window Tabs: Apply Settings" to get them back.
+- Changing one of those settings back removes the tabs and returns every window to the desktop.
+
+### Fixed
+- The tabs no longer cover the Command Palette's input box, neither before nor right after you apply the settings.
+
 ## [0.18.0] - 2026-12-15
 
 ### Changed

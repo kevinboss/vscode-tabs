@@ -54,6 +54,11 @@
         "command": "vscodeTabs.previousTab",
         "title": "Previous Window Tab",
         "category": "Window Tabs"
+      },
+      {
+        "command": "vscodeTabs.applySettings",
+        "title": "Apply Settings",
+        "category": "Window Tabs"
       }
     ],
     "keybindings": [

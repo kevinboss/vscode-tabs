@@ -29,6 +29,9 @@ export const titleLine = (appName: string, separator: string): string => `title 
 
 export const promptLine = (prompt: boolean): string => `prompt ${prompt ? 1 : 0}`;
 
+/** Whether the user settings leave room for tabs. The helper groups an installation's windows only then. */
+export const readyLine = (ready: boolean): string => `ready ${ready ? 1 : 0}`;
+
 export function themeLine(fields: Record<string, string | number>): string {
   return `theme ${Object.entries(fields).map(([key, value]) => `${key}=${value}`).join(' ')}`;
 }

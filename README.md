@@ -34,10 +34,11 @@ Install from the
 code --install-extension kevinboss.vscode-tabs
 ```
 
-On first start, the extension prompts to update four VS Code settings so the
-title bar has room for tabs and `Ctrl+Tab` works from the integrated terminal.
-Choose "Apply", then open a second VS Code window to see both appear as tabs in
-the title bar. Click a tab or press `Ctrl+Tab` and `Ctrl+Shift+Tab` to switch
+On first start, the extension asks whether to show your VS Code windows as tabs.
+Choose "Apply" to update four VS Code settings, so the title bar has room for
+tabs and `Ctrl+Tab` works from the integrated terminal. Your windows stay as
+they are until you do. Then open a second VS Code window to see both appear as
+tabs in the title bar. Click a tab or press `Ctrl+Tab` and `Ctrl+Shift+Tab` to switch
 windows, and click `+` to open a new window in the current group. See
 [docs/usage.md](docs/usage.md) for managing tabs, stopping the helper, settings,
 and limitations.

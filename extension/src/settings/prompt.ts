@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { requiredSettings } from './required';
+import { applySettings, missingSettingNames } from './apply';
 
 const declinedKey = 'settingsPromptDeclined';
 
@@ -8,24 +8,27 @@ export async function promptForSettings(context: vscode.ExtensionContext): Promi
   if (context.globalState.get(declinedKey)) {
     return;
   }
-  const missing = requiredSettings.filter(
-    (setting) => !setting.accepts(vscode.workspace.getConfiguration(setting.section).get(setting.name)),
-  );
+  const missing = missingSettingNames();
   if (missing.length === 0) {
     return;
   }
-  const names = missing.map((setting) => `${setting.section}.${setting.name}`).join(', ');
   const choice = await vscode.window.showInformationMessage(
-    `Window Tabs needs these settings changed: ${names}.`,
+    `Show your VS Code windows as tabs? This changes your user settings: ${missing.join(', ')}.`,
     'Apply',
     "Don't Ask Again",
   );
   if (choice === 'Apply') {
-    for (const setting of missing) {
-      const config = vscode.workspace.getConfiguration(setting.section);
-      await config.update(setting.name, setting.fix(config.inspect(setting.name)?.globalValue), vscode.ConfigurationTarget.Global);
-    }
+    await applySettings();
   } else if (choice === "Don't Ask Again") {
     await context.globalState.update(declinedKey, true);
   }
+}
+
+/** The command behind "Apply Settings", for anyone who dismissed the prompt. */
+export async function applySettingsCommand(): Promise<void> {
+  if (missingSettingNames().length === 0) {
+    void vscode.window.showInformationMessage('Window Tabs already has the settings it needs.');
+    return;
+  }
+  await applySettings();
 }

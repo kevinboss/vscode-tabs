@@ -98,6 +98,27 @@ test('the listener reconnects after the helper drops it', async () => {
   server.close();
 });
 
+test('reconnectNow connects without waiting out the delay', async () => {
+  const pipe = socketPath();
+  const hello = Promise.withResolvers<undefined>();
+  const listener: PipeListener = new PipeListener(pipe, {
+    hello: () => {
+      hello.resolve(undefined);
+      return ['listen'];
+    },
+    line: () => undefined,
+  });
+  listener.start();
+  await new Promise((resolve) => setTimeout(resolve, 2200));
+  const server = await serve(pipe, () => undefined);
+  const asked = Date.now();
+  listener.reconnectNow();
+  await hello.promise;
+  assert.ok(Date.now() - asked < 500);
+  listener.stop();
+  server.close();
+});
+
 test('sendCommand delivers one line without the fallback', async () => {
   const pipe = socketPath();
   const helper = firstConnection(pipe, 1, () => undefined);

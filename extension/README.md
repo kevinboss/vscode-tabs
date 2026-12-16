@@ -18,8 +18,10 @@ It runs on Windows x64 only.
 ## Usage
 
 1. **Apply the title bar settings.**
-   On first start, the extension prompts to update four VS Code settings so the title bar has room for tabs and `Ctrl+Tab` works from the integrated terminal.
-   Choose "Apply" to write those user settings.
+   On first start, the extension asks whether to show your VS Code windows as tabs.
+   Choose "Apply" to update four user settings, so the title bar has room for tabs and `Ctrl+Tab` works from the integrated terminal.
+   Your windows stay as they are until you do.
+   If you dismissed the question, run "Window Tabs: Apply Settings" from the Command Palette.
 2. **Open a second VS Code window.**
    The bundled helper starts automatically with VS Code and places both windows as tabs in the title bar.
    New VS Code windows join the focused group as tabs.

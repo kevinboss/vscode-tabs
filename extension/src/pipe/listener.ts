@@ -48,9 +48,20 @@ export class PipeListener {
       }
       this.delay = reconnectDelay(this.delay, Date.now() - openedAt);
       this.timer = setTimeout(() => {
+        this.timer = undefined;
         this.start();
       }, this.delay);
     });
+  }
+
+  /** Connects without waiting out the current delay, for when a helper has just been started. */
+  reconnectNow(): void {
+    this.delay = 125;
+    if (this.timer && !this.stopped) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+      this.start();
+    }
   }
 
   get connected(): boolean {

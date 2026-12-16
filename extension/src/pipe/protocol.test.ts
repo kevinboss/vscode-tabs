@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { claimLine, folderLine, parseRequest, pipeName, promptLine, reconnectDelay, themeLine, titleLine } from './protocol';
+import { claimLine, folderLine, parseRequest, pipeName, promptLine, readyLine, reconnectDelay, themeLine, titleLine } from './protocol';
 
 test('pipeName is per user', () => {
   assert.equal(pipeName('kim'), '\\\\.\\pipe\\vscode-tabs-kim');
@@ -27,6 +27,8 @@ test('the outgoing lines keep the format the helper parses', () => {
   assert.equal(titleLine('Visual Studio Code', ' - '), 'title Visual Studio Code\t - ');
   assert.equal(promptLine(true), 'prompt 1');
   assert.equal(promptLine(false), 'prompt 0');
+  assert.equal(readyLine(true), 'ready 1');
+  assert.equal(readyLine(false), 'ready 0');
   assert.equal(themeLine({ delay: 500, glass: 100, bar: '#3c3c3c', tabActiveBorder: '' }), 'theme delay=500 glass=100 bar=#3c3c3c tabActiveBorder=');
 });
 

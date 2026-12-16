@@ -68,6 +68,14 @@ portable VS Code (the zip with a `data` folder) with two or three folders open:
 its windows form their own group, so a failed step never touches your own
 windows.
 
+- Start with a fresh `data` folder and open the Command Palette in two windows.
+  Neither window has tabs, and the palette is fully visible. Choose "Apply": both
+  windows become tabs, and the palette opens below them in each. Repeat with
+  maximized windows, and with `window.menuBarVisibility` already set to
+  `compact`.
+- Turn `window.commandCenter` back on. The tabs go away and both windows are
+  back on the desktop and the taskbar. "Window Tabs: Apply Settings" brings the
+  tabs back.
 - Switch tabs with `Ctrl+Tab` and by clicking. The strip stays in place and
   the incoming window's title never flashes through.
 - Click `+` once. Exactly one new window opens and joins as a tab.

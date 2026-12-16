@@ -2,9 +2,10 @@ import * as os from 'os';
 import * as vscode from 'vscode';
 import { startHelper } from './helper';
 import { PipeListener } from './pipe/listener';
-import { claimLine, parseRequest, pipeName, promptLine } from './pipe/protocol';
+import { claimLine, parseRequest, pipeName, promptLine, readyLine } from './pipe/protocol';
 import { sendCommand } from './pipe/send';
-import { promptForSettings } from './settings/prompt';
+import { affectsSettings, settingsReady } from './settings/apply';
+import { applySettingsCommand, promptForSettings } from './settings/prompt';
 import { currentThemeLine, themeSettings } from './theme/current';
 import { currentFolderLine, currentTitleLine, ownsWindow, willPrompt } from './window/state';
 
@@ -13,12 +14,23 @@ export function activate(context: vscode.ExtensionContext): void {
     return;
   }
   const pipe = pipeName(os.userInfo().username);
-  const reported = { prompt: false };
+  const reported = { prompt: false, ready: settingsReady() };
 
   const listener: PipeListener = new PipeListener(pipe, {
     hello: () => {
       reported.prompt = willPrompt();
-      return ['listen', currentFolderLine(), currentTitleLine(), currentThemeLine(), promptLine(reported.prompt)];
+      if (!reported.ready) {
+        // An older helper ignores the ready line and would keep its tabs, so the bundled one takes over from it.
+        startHelper(context);
+      }
+      return [
+        'listen',
+        currentFolderLine(),
+        currentTitleLine(),
+        currentThemeLine(),
+        promptLine(reported.prompt),
+        readyLine(reported.ready),
+      ];
     },
     line: (text) => {
       const request = parseRequest(text);
@@ -30,21 +42,20 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   });
 
-  const send = (command: string, fallback?: string): void => {
-    sendCommand(
-      pipe,
-      command,
-      fallback
-        ? () => {
-            void vscode.commands.executeCommand(fallback);
-          }
-        : undefined,
-    );
+  const switchTab = (command: string, editorSwitcher: string): void => {
+    const switchEditor = (): void => {
+      void vscode.commands.executeCommand(editorSwitcher);
+    };
+    if (reported.ready) {
+      sendCommand(pipe, command, switchEditor);
+    } else {
+      switchEditor();
+    }
   };
 
   const reportTheme = (): void => {
     listener.send(currentFolderLine(), currentThemeLine());
-    send('theme');
+    sendCommand(pipe, 'theme');
   };
 
   const reportPrompt = (): void => {
@@ -56,14 +67,28 @@ export function activate(context: vscode.ExtensionContext): void {
     listener.send(promptLine(now));
   };
 
+  const reportReady = (): void => {
+    const now = settingsReady();
+    if (now === reported.ready) {
+      return;
+    }
+    reported.ready = now;
+    listener.send(readyLine(now));
+    if (now) {
+      startHelper(context);
+      listener.reconnectNow();
+    }
+  };
+
   context.subscriptions.push(
     { dispose: () => { listener.stop(); } },
     vscode.commands.registerCommand('vscodeTabs.nextTab', () => {
-      send('next', 'workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup');
+      switchTab('next', 'workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup');
     }),
     vscode.commands.registerCommand('vscodeTabs.previousTab', () => {
-      send('previous', 'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup');
+      switchTab('previous', 'workbench.action.quickOpenLeastRecentlyUsedEditorInGroup');
     }),
+    vscode.commands.registerCommand('vscodeTabs.applySettings', applySettingsCommand),
     vscode.window.onDidChangeActiveColorTheme(reportTheme),
     vscode.workspace.onDidChangeWorkspaceFolders(reportTheme),
     vscode.workspace.onDidChangeTextDocument(reportPrompt),
@@ -79,6 +104,9 @@ export function activate(context: vscode.ExtensionContext): void {
       if (event.affectsConfiguration('window.dialogStyle') || event.affectsConfiguration('files.hotExit')) {
         reportPrompt();
       }
+      if (affectsSettings(event)) {
+        reportReady();
+      }
       if (event.affectsConfiguration('window.titleSeparator')) {
         listener.send(currentTitleLine());
       }
@@ -86,5 +114,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
   void promptForSettings(context);
   listener.start();
-  startHelper(context);
+  if (reported.ready) {
+    startHelper(context);
+  }
 }
