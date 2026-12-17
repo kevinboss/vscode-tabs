@@ -1,0 +1,70 @@
+name: Demos
+
+on:
+  push:
+    branches: [feat/native-aot]
+    paths:
+      - src/**
+      - extension/**
+      - tools/demos/**
+      - .github/workflows/demos.yml
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Package the branch build
+        working-directory: extension
+        run: |
+          npm ci
+          npm run package
+      - uses: actions/upload-artifact@v7
+        with:
+          name: branch-vsix
+          path: extension/*.vsix
+
+  record:
+    needs: package
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build: [release, branch]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set the screen to 1920x1080
+        shell: powershell
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: Install ffmpeg
+        run: choco install ffmpeg -y --no-progress
+      - name: Download the v0.20.0 release
+        if: matrix.build == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v0.20.0 --pattern '*.vsix' --dir vsix
+      - name: Download the branch build
+        if: matrix.build == 'branch'
+        uses: actions/download-artifact@v7
+        with:
+          name: branch-vsix
+          path: vsix
+      - name: Record
+        shell: pwsh
+        run: |
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + $env:PATH
+          ./tools/demos/record.ps1 -Vsix (Get-ChildItem vsix/*.vsix).FullName -Out demos -CleanDesktop
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: demos-${{ matrix.build }}
+          path: demos/
