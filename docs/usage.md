@@ -5,7 +5,7 @@
 - Windows x64 (Windows 10 or Windows 11).
 - VS Code 1.90.0 or later.
 
-The bundled `vscode-tabs.exe` is self-contained and does not require a separate
+The bundled `vscode-tabs.exe` is a native executable and does not require a
 .NET runtime. You can install the extension from the
 [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=kevinboss.vscode-tabs)
 or download a `vscode-tabs-<version>.vsix` file from

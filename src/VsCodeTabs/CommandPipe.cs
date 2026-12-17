@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.IO.Pipes;
 using System.Threading.Channels;
+using Windows.Win32;
 
 namespace VsCodeTabs;
 
@@ -76,7 +77,7 @@ internal static class CommandPipe
                 return;
             }
 
-            var executable = Native.GetNamedPipeClientProcessId(
+            var executable = PInvoke.GetNamedPipeClientProcessId(
                 server.SafePipeHandle,
                 out var processId
             )

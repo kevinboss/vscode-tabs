@@ -1,51 +1,50 @@
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.WindowsAndMessaging;
+
 namespace VsCodeTabs;
 
-internal static class Layered
+internal static unsafe class Layered
 {
-    public static void Present(IntPtr handle, Bitmap canvas, Rectangle bounds)
+    public static void Present(HWND handle, Dib canvas, Rectangle bounds)
     {
-        var screenDc = Native.GetDC(IntPtr.Zero);
-        var memoryDc = Native.CreateCompatibleDC(screenDc);
-        var bitmap = canvas.GetHbitmap(Color.FromArgb(0));
-        var previous = Native.SelectObject(memoryDc, bitmap);
+        var screenDc = PInvoke.GetDC(default);
         try
         {
             var destination = bounds.Location;
-            var size = bounds.Size;
+            var size = new SIZE(bounds.Width, bounds.Height);
             var source = Point.Empty;
-            var blend = new Native.BLENDFUNCTION
+            var blend = new BLENDFUNCTION
             {
-                BlendOp = Native.AC_SRC_OVER,
+                BlendOp = (byte)PInvoke.AC_SRC_OVER,
                 SourceConstantAlpha = 255,
-                AlphaFormat = Native.AC_SRC_ALPHA,
+                AlphaFormat = (byte)PInvoke.AC_SRC_ALPHA,
             };
-            Native.UpdateLayeredWindow(
+            _ = PInvoke.UpdateLayeredWindow(
                 handle,
                 screenDc,
-                ref destination,
-                ref size,
-                memoryDc,
-                ref source,
-                0,
-                ref blend,
-                Native.ULW_ALPHA
+                &destination,
+                &size,
+                canvas.Dc,
+                &source,
+                default,
+                &blend,
+                UPDATE_LAYERED_WINDOW_FLAGS.ULW_ALPHA
             );
-            Native.SetWindowPos(
+            _ = PInvoke.SetWindowPos(
                 handle,
-                Native.HWND_TOPMOST,
+                HWND.HWND_TOPMOST,
                 bounds.X,
                 bounds.Y,
                 bounds.Width,
                 bounds.Height,
-                Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+                SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
             );
         }
         finally
         {
-            Native.SelectObject(memoryDc, previous);
-            Native.DeleteObject(bitmap);
-            Native.DeleteDC(memoryDc);
-            _ = Native.ReleaseDC(IntPtr.Zero, screenDc);
+            _ = PInvoke.ReleaseDC(default, screenDc);
         }
     }
 }

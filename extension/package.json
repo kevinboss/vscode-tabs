@@ -34,7 +34,7 @@
     "compile": "npm run clean && tsc -p . && tsc -p scripts",
     "lint": "oxlint --type-aware --deny-warnings src scripts",
     "test": "npm run compile && node --test \"out/**/*.test.js\" \"scripts/*.test.mts\"",
-    "vscode:prepublish": "npm run compile && dotnet publish ../src/VsCodeTabs -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o bin",
+    "vscode:prepublish": "npm run compile && dotnet publish ../src/VsCodeTabs -c Release -p:DebugType=none -o bin",
     "package": "vsce package --target win32-x64 --no-dependencies"
   },
   "activationEvents": [

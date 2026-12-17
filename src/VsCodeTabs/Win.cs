@@ -1,27 +1,30 @@
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.System.Threading;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace VsCodeTabs;
 
 internal readonly record struct FrameMargins(int Left, int Top, int Right, int Bottom);
 
-internal static class Win
+internal static unsafe class Win
 {
-    static readonly Dictionary<uint, (SafeProcessHandle Handle, string? Path)> processPaths = [];
-    static readonly Dictionary<IntPtr, FrameMargins> margins = [];
+    static readonly Dictionary<uint, (HANDLE Handle, string? Path)> processPaths = [];
+    static readonly Dictionary<HWND, FrameMargins> margins = [];
     static FrameMargins lastMargins;
 
-    public static bool IsVsCodeMain(IntPtr hwnd, bool includeStashed = false) =>
+    public static bool IsVsCodeMain(HWND hwnd, bool includeStashed = false) =>
         IsVsCodeFrame(hwnd) && (includeStashed || !IsStashed(hwnd)) && !IsCloaked(hwnd);
 
-    public static bool IsVsCodeFrame(IntPtr hwnd)
+    public static bool IsVsCodeFrame(HWND hwnd)
     {
-        if (!Native.IsWindow(hwnd) || ClassName(hwnd) != "Chrome_WidgetWin_1")
+        if (!PInvoke.IsWindow(hwnd) || ClassName(hwnd) != "Chrome_WidgetWin_1")
             return false;
-        if (Native.GetWindow(hwnd, Native.GW_OWNER) != IntPtr.Zero)
+        if (PInvoke.GetWindow(hwnd, GET_WINDOW_CMD.GW_OWNER) != default)
             return false;
-        var style = Native.GetWindowLongPtr(hwnd, Native.GWL_STYLE).ToInt64();
-        if ((style & Native.WS_THICKFRAME) == 0)
+        if ((Style(hwnd) & (long)WINDOW_STYLE.WS_THICKFRAME) == 0)
             return false;
         return string.Equals(
             Path.GetFileName(ProcessPath(hwnd)),
@@ -30,69 +33,81 @@ internal static class Win
         );
     }
 
-    public static bool IsStashed(IntPtr hwnd) =>
-        (Native.GetWindowLongPtr(hwnd, Native.GWL_EXSTYLE).ToInt64() & Native.WS_EX_TOOLWINDOW)
-        != 0;
+    public static long Style(HWND hwnd) =>
+        PInvoke.GetWindowLongPtr(hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
 
-    public static void SetToolWindow(IntPtr hwnd, bool value)
-    {
-        var exStyle = Native.GetWindowLongPtr(hwnd, Native.GWL_EXSTYLE).ToInt64();
-        exStyle = value
-            ? exStyle | Native.WS_EX_TOOLWINDOW
-            : exStyle & ~(long)Native.WS_EX_TOOLWINDOW;
-        Native.SetWindowLongPtr(hwnd, Native.GWL_EXSTYLE, new IntPtr(exStyle));
-    }
+    public static long ExStyle(HWND hwnd) =>
+        PInvoke.GetWindowLongPtr(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE);
 
-    public static void RepairMaximizedFrame(IntPtr hwnd)
+    public static void SetStyle(HWND hwnd, long style) =>
+        PInvoke.SetWindowLongPtr(hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (nint)style);
+
+    public static void SetExStyle(HWND hwnd, long exStyle) =>
+        PInvoke.SetWindowLongPtr(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (nint)exStyle);
+
+    public static bool IsStashed(HWND hwnd) =>
+        (ExStyle(hwnd) & (long)WINDOW_EX_STYLE.WS_EX_TOOLWINDOW) != 0;
+
+    public static void SetToolWindow(HWND hwnd, bool value)
     {
-        if (!Native.IsZoomed(hwnd))
-            return;
-        Native.GetWindowRect(hwnd, out var outer);
-        var client = Point.Empty;
-        Native.ClientToScreen(hwnd, ref client);
-        if (client.X != outer.Left || client.Y != outer.Top)
-            return;
-        Native.SetWindowPos(
+        var exStyle = ExStyle(hwnd);
+        SetExStyle(
             hwnd,
-            IntPtr.Zero,
-            0,
-            0,
-            0,
-            0,
-            Native.SWP_NOMOVE
-                | Native.SWP_NOSIZE
-                | Native.SWP_NOZORDER
-                | Native.SWP_NOACTIVATE
-                | Native.SWP_FRAMECHANGED
+            value
+                ? exStyle | (long)WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                : exStyle & ~(long)WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
         );
     }
 
-    public static Rectangle OuterBounds(IntPtr hwnd)
+    public static void RepairMaximizedFrame(HWND hwnd)
     {
-        Native.GetWindowRect(hwnd, out var rect);
-        return rect.ToRectangle();
+        if (!PInvoke.IsZoomed(hwnd))
+            return;
+        _ = PInvoke.GetWindowRect(hwnd, out var outer);
+        var client = Point.Empty;
+        _ = PInvoke.ClientToScreen(hwnd, ref client);
+        if (client.X != outer.left || client.Y != outer.top)
+            return;
+        _ = PInvoke.SetWindowPos(
+            hwnd,
+            default,
+            0,
+            0,
+            0,
+            0,
+            SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOZORDER
+                | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                | SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED
+        );
     }
 
-    public static string? ProcessPath(IntPtr hwnd)
+    public static Rectangle OuterBounds(HWND hwnd)
     {
-        _ = Native.GetWindowThreadProcessId(hwnd, out var processId);
+        _ = PInvoke.GetWindowRect(hwnd, out var rect);
+        return rect;
+    }
+
+    public static string? ProcessPath(HWND hwnd)
+    {
+        uint processId;
+        _ = PInvoke.GetWindowThreadProcessId(hwnd, &processId);
         if (processPaths.TryGetValue(processId, out var known))
         {
-            if (Native.WaitForSingleObject(known.Handle, 0) != Native.WAIT_OBJECT_0)
+            if (PInvoke.WaitForSingleObject(known.Handle, 0) != WAIT_EVENT.WAIT_OBJECT_0)
                 return known.Path;
-            known.Handle.Dispose();
+            _ = PInvoke.CloseHandle(known.Handle);
             processPaths.Remove(processId);
         }
-        var handle = Native.OpenProcess(
-            Native.PROCESS_QUERY_LIMITED_INFORMATION | Native.SYNCHRONIZE,
+        var handle = PInvoke.OpenProcess(
+            PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_LIMITED_INFORMATION
+                | PROCESS_ACCESS_RIGHTS.PROCESS_SYNCHRONIZE,
             false,
             processId
         );
-        if (handle.IsInvalid)
-        {
-            handle.Dispose();
+        if (handle == default)
             return null;
-        }
         var path = ImagePath(handle);
         processPaths[processId] = (handle, path);
         return path;
@@ -103,69 +118,101 @@ internal static class Win
         foreach (
             var (processId, known) in processPaths
                 .Where(entry =>
-                    Native.WaitForSingleObject(entry.Value.Handle, 0) == Native.WAIT_OBJECT_0
+                    PInvoke.WaitForSingleObject(entry.Value.Handle, 0) == WAIT_EVENT.WAIT_OBJECT_0
                 )
                 .ToList()
         )
         {
-            known.Handle.Dispose();
+            _ = PInvoke.CloseHandle(known.Handle);
             processPaths.Remove(processId);
         }
     }
 
     public static string? ProcessPathOf(uint processId)
     {
-        using var handle = Native.OpenProcess(
-            Native.PROCESS_QUERY_LIMITED_INFORMATION,
+        var handle = PInvoke.OpenProcess(
+            PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_LIMITED_INFORMATION,
             false,
             processId
         );
-        return handle.IsInvalid ? null : ImagePath(handle);
+        if (handle == default)
+            return null;
+        try
+        {
+            return ImagePath(handle);
+        }
+        finally
+        {
+            _ = PInvoke.CloseHandle(handle);
+        }
     }
 
-    static string? ImagePath(SafeProcessHandle handle)
+    static string? ImagePath(HANDLE handle)
     {
-        var size = 1024;
-        var buffer = new char[size];
-        return Native.QueryFullProcessImageName(handle, 0, buffer, ref size)
-            ? new string(buffer, 0, size)
+        const int Capacity = 1024;
+        var buffer = stackalloc char[Capacity];
+        var size = (uint)Capacity;
+        return PInvoke.QueryFullProcessImageName(
+            handle,
+            PROCESS_NAME_FORMAT.PROCESS_NAME_WIN32,
+            buffer,
+            &size
+        )
+            ? new string(buffer, 0, (int)size)
             : null;
     }
 
-    public static string Title(IntPtr hwnd)
+    public static string Title(HWND hwnd)
     {
-        var buffer = new char[Native.GetWindowTextLength(hwnd) + 1];
-        var length = Native.GetWindowText(hwnd, buffer, buffer.Length);
-        return new string(buffer, 0, length);
+        var capacity = PInvoke.GetWindowTextLength(hwnd) + 1;
+        var buffer = capacity <= 512 ? stackalloc char[capacity] : new char[capacity];
+        fixed (char* text = buffer)
+            return new string(text, 0, PInvoke.GetWindowText(hwnd, text, capacity));
     }
 
-    public static bool IsCloaked(IntPtr hwnd) =>
-        Native.DwmGetWindowAttribute(hwnd, Native.DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0
-        && cloaked != 0;
-
-    public static int TopBorder(IntPtr hwnd) =>
-        Native.IsZoomed(hwnd) ? 0
-        : Native.DwmGetWindowAttribute(
-            hwnd,
-            Native.DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
-            out int thickness,
-            sizeof(int)
-        ) == 0
-            ? thickness
-        : 1;
-
-    public static float Scale(IntPtr hwnd)
+    public static bool IsCloaked(HWND hwnd)
     {
-        var dpi = Native.GetDpiForWindow(hwnd);
+        int cloaked;
+        return PInvoke
+                .DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWINDOWATTRIBUTE.DWMWA_CLOAKED,
+                    &cloaked,
+                    sizeof(int)
+                )
+                .Succeeded
+            && cloaked != 0;
+    }
+
+    public static int TopBorder(HWND hwnd)
+    {
+        if (PInvoke.IsZoomed(hwnd))
+            return 0;
+        int thickness;
+        return PInvoke
+            .DwmGetWindowAttribute(
+                hwnd,
+                DWMWINDOWATTRIBUTE.DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
+                &thickness,
+                sizeof(int)
+            )
+            .Succeeded
+            ? thickness
+            : 1;
+    }
+
+    public static float Scale(HWND hwnd)
+    {
+        var dpi = PInvoke.GetDpiForWindow(hwnd);
         return dpi == 0 ? 1f : dpi / 96f;
     }
 
     public static Color ScreenPixel(Point point)
     {
-        var dc = Native.GetDC(IntPtr.Zero);
+        var dc = PInvoke.GetDC(default);
         try
         {
-            var pixel = Native.GetPixel(dc, point.X, point.Y);
+            var pixel = PInvoke.GetPixel(dc, point.X, point.Y).Value;
             return Color.FromArgb(
                 (int)(pixel & 0xFF),
                 (int)((pixel >> 8) & 0xFF),
@@ -174,76 +221,89 @@ internal static class Win
         }
         finally
         {
-            _ = Native.ReleaseDC(IntPtr.Zero, dc);
+            _ = PInvoke.ReleaseDC(default, dc);
         }
     }
 
-    public static Rectangle WorkArea(IntPtr hwnd) => MonitorInfo(hwnd).rcWork.ToRectangle();
+    public static Rectangle WorkArea(HWND hwnd) => MonitorInfo(hwnd).rcWork;
 
-    public static Rectangle MonitorBounds(IntPtr hwnd) => MonitorInfo(hwnd).rcMonitor.ToRectangle();
+    public static Rectangle MonitorBounds(HWND hwnd) => MonitorInfo(hwnd).rcMonitor;
 
-    public static Rectangle MaximizedBounds(IntPtr monitorAnchor)
+    public static Rectangle WorkAreaOf(Rectangle area)
     {
-        var dpi = Native.GetDpiForWindow(monitorAnchor);
+        var info = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+        _ = PInvoke.GetMonitorInfo(
+            PInvoke.MonitorFromRect(area, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST),
+            ref info
+        );
+        return info.rcWork;
+    }
+
+    public static Rectangle MaximizedBounds(HWND monitorAnchor)
+    {
+        var dpi = PInvoke.GetDpiForWindow(monitorAnchor);
         if (dpi == 0)
             dpi = 96;
-        var padding = Native.GetSystemMetricsForDpi(Native.SM_CXPADDEDBORDER, dpi);
-        var x = Native.GetSystemMetricsForDpi(Native.SM_CXFRAME, dpi) + padding;
-        var y = Native.GetSystemMetricsForDpi(Native.SM_CYFRAME, dpi) + padding;
+        var padding = PInvoke.GetSystemMetricsForDpi(SYSTEM_METRICS_INDEX.SM_CXPADDEDBORDER, dpi);
+        var x = PInvoke.GetSystemMetricsForDpi(SYSTEM_METRICS_INDEX.SM_CXFRAME, dpi) + padding;
+        var y = PInvoke.GetSystemMetricsForDpi(SYSTEM_METRICS_INDEX.SM_CYFRAME, dpi) + padding;
         return Rectangle.Inflate(WorkArea(monitorAnchor), x, y);
     }
 
-    static Native.MONITORINFO MonitorInfo(IntPtr hwnd)
+    static MONITORINFO MonitorInfo(HWND hwnd)
     {
-        var info = new Native.MONITORINFO { cbSize = Marshal.SizeOf<Native.MONITORINFO>() };
-        Native.GetMonitorInfo(
-            Native.MonitorFromWindow(hwnd, Native.MONITOR_DEFAULTTONEAREST),
+        var info = new MONITORINFO { cbSize = (uint)sizeof(MONITORINFO) };
+        _ = PInvoke.GetMonitorInfo(
+            PInvoke.MonitorFromWindow(hwnd, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST),
             ref info
         );
         return info;
     }
 
-    public static Rectangle VisibleBounds(IntPtr hwnd)
+    public static Rectangle VisibleBounds(HWND hwnd)
     {
-        Native.GetWindowRect(hwnd, out var outer);
+        _ = PInvoke.GetWindowRect(hwnd, out var outer);
         var measurable =
-            Native.IsWindowVisible(hwnd) && !Native.IsIconic(hwnd) && !Native.IsZoomed(hwnd);
+            PInvoke.IsWindowVisible(hwnd) && !PInvoke.IsIconic(hwnd) && !PInvoke.IsZoomed(hwnd);
+        RECT inner;
         if (
             measurable
-            && Native.DwmGetWindowAttribute(
-                hwnd,
-                Native.DWMWA_EXTENDED_FRAME_BOUNDS,
-                out Native.RECT inner,
-                Marshal.SizeOf<Native.RECT>()
-            ) == 0
+            && PInvoke
+                .DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS,
+                    &inner,
+                    (uint)sizeof(RECT)
+                )
+                .Succeeded
         )
         {
             lastMargins = margins[hwnd] = new FrameMargins(
-                inner.Left - outer.Left,
-                inner.Top - outer.Top,
-                outer.Right - inner.Right,
-                outer.Bottom - inner.Bottom
+                inner.left - outer.left,
+                inner.top - outer.top,
+                outer.right - inner.right,
+                outer.bottom - inner.bottom
             );
-            return inner.ToRectangle();
+            return inner;
         }
         var known = MarginsOf(hwnd);
         return Rectangle.FromLTRB(
-            outer.Left + known.Left,
-            outer.Top + known.Top,
-            outer.Right - known.Right,
-            outer.Bottom - known.Bottom
+            outer.left + known.Left,
+            outer.top + known.Top,
+            outer.right - known.Right,
+            outer.bottom - known.Bottom
         );
     }
 
     public static void SetVisibleBounds(
-        IntPtr hwnd,
+        HWND hwnd,
         Rectangle bounds,
-        IntPtr insertAfter,
-        uint flags
+        HWND insertAfter,
+        SET_WINDOW_POS_FLAGS flags
     )
     {
         var known = MarginsOf(hwnd);
-        Native.SetWindowPos(
+        _ = PInvoke.SetWindowPos(
             hwnd,
             insertAfter,
             bounds.Left - known.Left,
@@ -254,15 +314,14 @@ internal static class Win
         );
     }
 
-    public static void Forget(IntPtr hwnd) => margins.Remove(hwnd);
+    public static void Forget(HWND hwnd) => margins.Remove(hwnd);
 
-    static FrameMargins MarginsOf(IntPtr hwnd) =>
+    static FrameMargins MarginsOf(HWND hwnd) =>
         margins.TryGetValue(hwnd, out var known) ? known : lastMargins;
 
-    public static string ClassName(IntPtr hwnd)
+    public static string ClassName(HWND hwnd)
     {
-        var buffer = new char[64];
-        var length = Native.GetClassName(hwnd, buffer, buffer.Length);
-        return new string(buffer, 0, length);
+        var buffer = stackalloc char[64];
+        return new string(buffer, 0, PInvoke.GetClassName(hwnd, buffer, 64));
     }
 }

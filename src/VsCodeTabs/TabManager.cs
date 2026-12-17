@@ -1,9 +1,16 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.Accessibility;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace VsCodeTabs;
 
-internal sealed class TabManager : IDisposable
+internal sealed unsafe class TabManager : IDisposable
 {
     const int IdleSecondsBeforeExit = 10;
     const int RememberedFolders = 100;
@@ -16,30 +23,31 @@ internal sealed class TabManager : IDisposable
     );
 
     readonly List<TabGroup> groups = [];
-    readonly List<IntPtr> hooks = [];
-    readonly Queue<(uint Event, IntPtr Hwnd)> pending = new();
-    readonly Dictionary<(IntPtr Hwnd, bool Focused), TitleColors> titleColors = [];
+    readonly List<HWINEVENTHOOK> hooks = [];
+    readonly Queue<(uint Event, HWND Hwnd)> pending = new();
+    readonly Dictionary<(HWND Hwnd, bool Focused), TitleColors> titleColors = [];
     readonly Dictionary<bool, TitleColors> lastTitleColors = [];
     readonly Dictionary<string, ThemeHints> themeHints = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<string> ready = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<object, Host> hosts = [];
     readonly Dictionary<object, TitleFormat> titleFormats = [];
-    readonly HashSet<IntPtr> auxiliary = [];
-    readonly Native.WinEventProc proc;
-    readonly System.Windows.Forms.Timer pruneTimer = new() { Interval = 1000 };
-    readonly System.Windows.Forms.Timer dragTimer = new() { Interval = 10 };
+    readonly HashSet<HWND> auxiliary = [];
+    readonly UiTimer pruneTimer = new() { Interval = 1000 };
+    readonly UiTimer dragTimer = new() { Interval = 10 };
     readonly string stateDirectory;
     readonly string statePath;
+
+    static TabManager? current;
 
     SynchronizationContext? context;
     List<string> savedOrder = [];
     TabGroup? focused;
     TabGroup? dragGroup;
-    IntPtr dragWindow;
+    HWND dragWindow;
     Point dragGrab;
     TabGhost? ghost;
     TabGroup? dropTarget;
-    (uint Event, IntPtr Hwnd) lastQueued;
+    (uint Event, HWND Hwnd) lastQueued;
     int idleSeconds;
     int pendingCycle;
     bool cyclePosted;
@@ -51,27 +59,26 @@ internal sealed class TabManager : IDisposable
     {
         this.stateDirectory = stateDirectory ?? DefaultStateDirectory;
         statePath = Path.Combine(this.stateDirectory, "state.json");
-        proc = OnWinEvent;
         pruneTimer.Tick += (_, _) => Prune();
         dragTimer.Tick += (_, _) => DragTick();
     }
 
-    readonly Dictionary<(IntPtr Hwnd, bool Zoomed, float Scale), TitleBar> titleBars = [];
+    readonly Dictionary<(HWND Hwnd, bool Zoomed, float Scale), TitleBar> titleBars = [];
     readonly Dictionary<(bool Zoomed, float Scale), TitleBar> lastTitleBars = [];
-    readonly Dictionary<(IntPtr Hwnd, bool Zoomed, float Scale), int> textHeights = [];
+    readonly Dictionary<(HWND Hwnd, bool Zoomed, float Scale), int> textHeights = [];
 
-    public int TextHeight(IntPtr hwnd, bool zoomed, float scale) =>
+    public int TextHeight(HWND hwnd, bool zoomed, float scale) =>
         textHeights.GetValueOrDefault((hwnd, zoomed, scale));
 
-    public void MarkText(IntPtr hwnd, bool zoomed, float scale, int height) =>
+    public void MarkText(HWND hwnd, bool zoomed, float scale, int height) =>
         textHeights[(hwnd, zoomed, scale)] = height;
 
-    public TitleBar? KnownBar(IntPtr hwnd, bool zoomed, float scale) =>
+    public TitleBar? KnownBar(HWND hwnd, bool zoomed, float scale) =>
         titleBars.TryGetValue((hwnd, zoomed, scale), out var bar) ? bar
         : lastTitleBars.TryGetValue((zoomed, scale), out bar) ? bar
         : null;
 
-    public bool RememberBar(IntPtr hwnd, bool zoomed, float scale, TitleBar bar)
+    public bool RememberBar(HWND hwnd, bool zoomed, float scale, TitleBar bar)
     {
         lastTitleBars[(zoomed, scale)] = bar;
         if (titleBars.TryGetValue((hwnd, zoomed, scale), out var known) && known == bar)
@@ -80,7 +87,7 @@ internal sealed class TabManager : IDisposable
         return true;
     }
 
-    public void RememberColors(IntPtr hwnd, bool focused, TitleColors colors)
+    public void RememberColors(HWND hwnd, bool focused, TitleColors colors)
     {
         if (titleColors.TryGetValue((hwnd, focused), out var known) && known != colors)
             ForgetColors();
@@ -228,7 +235,7 @@ internal sealed class TabManager : IDisposable
             return;
         var group = groups.FirstOrDefault(each => each.Tabs.Count == 0) ?? CreateGroup();
         group.Load(members);
-        var foreground = Native.GetForegroundWindow();
+        var foreground = PInvoke.GetForegroundWindow();
         ActivateFirst(group, members, foreground);
         if (group.Contains(foreground))
             focused = group;
@@ -251,31 +258,69 @@ internal sealed class TabManager : IDisposable
         }
     }
 
-    static bool IsFrom(IntPtr hwnd, string executable) =>
+    static bool IsFrom(HWND hwnd, string executable) =>
         string.Equals(Win.ProcessPath(hwnd), executable, StringComparison.OrdinalIgnoreCase);
 
-    bool IsTabbed(IntPtr hwnd) => Win.ProcessPath(hwnd) is { } executable && HasTabs(executable);
+    bool IsTabbed(HWND hwnd) => Win.ProcessPath(hwnd) is { } executable && HasTabs(executable);
 
-    static List<IntPtr> OpenWindows()
+    static List<HWND> OpenWindows()
     {
-        var windows = new List<IntPtr>();
-        Native.EnumWindows(
-            (hwnd, _) =>
-            {
-                if (Native.IsWindowVisible(hwnd) && Win.IsVsCodeMain(hwnd, includeStashed: true))
-                    windows.Add(hwnd);
-                return true;
-            },
-            IntPtr.Zero
-        );
+        var windows = new List<HWND>();
+        var handle = GCHandle.Alloc(windows);
+        try
+        {
+            _ = PInvoke.EnumWindows(&CollectOpenWindow, (LPARAM)GCHandle.ToIntPtr(handle));
+        }
+        finally
+        {
+            handle.Free();
+        }
         return windows;
     }
 
-    static void ActivateFirst(TabGroup group, List<IntPtr> members, IntPtr foreground)
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static BOOL CollectOpenWindow(HWND hwnd, LPARAM state)
+    {
+        try
+        {
+            var windows = (List<HWND>)GCHandle.FromIntPtr(state.Value).Target!;
+            if (PInvoke.IsWindowVisible(hwnd) && Win.IsVsCodeMain(hwnd, includeStashed: true))
+                windows.Add(hwnd);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            UiThread.Fail(exception);
+            return false;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    static void WinEvent(
+        HWINEVENTHOOK hook,
+        uint evt,
+        HWND hwnd,
+        int idObject,
+        int idChild,
+        uint thread,
+        uint time
+    )
+    {
+        try
+        {
+            current?.OnWinEvent(hook, evt, hwnd, idObject, idChild, thread, time);
+        }
+        catch (Exception exception)
+        {
+            UiThread.Fail(exception);
+        }
+    }
+
+    static void ActivateFirst(TabGroup group, List<HWND> members, HWND foreground)
     {
         var shown = members.Where(hwnd => !Win.IsStashed(hwnd)).ToList();
         var pick = shown.Contains(foreground) ? foreground : shown.Concat(members).FirstOrDefault();
-        if (pick != IntPtr.Zero)
+        if (pick != default)
             group.Activate(pick, focus: false);
     }
 
@@ -301,9 +346,9 @@ internal sealed class TabManager : IDisposable
             group.Strip.Invalidate();
     }
 
-    public bool WillPrompt(IntPtr hwnd) => HostOf(hwnd) is { Prompts: true };
+    public bool WillPrompt(HWND hwnd) => HostOf(hwnd) is { Prompts: true };
 
-    Host? HostOf(IntPtr hwnd)
+    Host? HostOf(HWND hwnd)
     {
         if (
             Win.ProcessPath(hwnd) is not { } executable
@@ -327,7 +372,7 @@ internal sealed class TabManager : IDisposable
             group.ShowFocus();
     }
 
-    public ThemeHints Hints(IntPtr hwnd)
+    public ThemeHints Hints(HWND hwnd)
     {
         if (Win.ProcessPath(hwnd) is not { } executable)
             return ThemeHints.Default;
@@ -342,7 +387,7 @@ internal sealed class TabManager : IDisposable
         lastTitleColors.Clear();
     }
 
-    public TitleColors? Colors(IntPtr hwnd, bool focused) =>
+    public TitleColors? Colors(HWND hwnd, bool focused) =>
         titleColors.TryGetValue((hwnd, focused), out var colors) ? colors
         : lastTitleColors.TryGetValue(focused, out colors) ? colors
         : null;
@@ -353,13 +398,14 @@ internal sealed class TabManager : IDisposable
     {
         var first = CreateGroup();
         _ = first.Strip.Handle;
-        context = new WindowsFormsSynchronizationContext();
+        context = SynchronizationContext.Current;
+        current = this;
         LoadState();
 
         var windows = OpenWindows();
         // Parked windows come from a helper that handed over, and only an installation with tabs has any.
         ready.UnionWith(windows.Where(Win.IsStashed).Select(Win.ProcessPath).OfType<string>());
-        var installations = new List<(TabGroup Group, List<IntPtr> Members)>();
+        var installations = new List<(TabGroup Group, List<HWND> Members)>();
         foreach (
             var members in windows
                 .Where(IsTabbed)
@@ -369,24 +415,24 @@ internal sealed class TabManager : IDisposable
         foreach (var (group, members) in installations)
             group.Load(members);
 
-        const uint flags = Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS;
+        const uint flags = PInvoke.WINEVENT_OUTOFCONTEXT | PInvoke.WINEVENT_SKIPOWNPROCESS;
         hooks.Add(
-            Native.SetWinEventHook(
-                Native.EVENT_SYSTEM_FOREGROUND,
-                Native.EVENT_SYSTEM_MINIMIZEEND,
-                IntPtr.Zero,
-                proc,
+            PInvoke.SetWinEventHook(
+                PInvoke.EVENT_SYSTEM_FOREGROUND,
+                PInvoke.EVENT_SYSTEM_MINIMIZEEND,
+                default(HMODULE),
+                &WinEvent,
                 0,
                 0,
                 flags
             )
         );
         hooks.Add(
-            Native.SetWinEventHook(
-                Native.EVENT_OBJECT_CREATE,
-                Native.EVENT_OBJECT_NAMECHANGE,
-                IntPtr.Zero,
-                proc,
+            PInvoke.SetWinEventHook(
+                PInvoke.EVENT_OBJECT_CREATE,
+                PInvoke.EVENT_OBJECT_NAMECHANGE,
+                default(HMODULE),
+                &WinEvent,
                 0,
                 0,
                 flags
@@ -394,7 +440,7 @@ internal sealed class TabManager : IDisposable
         );
         pruneTimer.Start();
 
-        var foreground = Native.GetForegroundWindow();
+        var foreground = PInvoke.GetForegroundWindow();
         foreach (var (group, members) in installations)
             ActivateFirst(group, members, foreground);
         focused = groups.FirstOrDefault(group => group.Contains(foreground)) ?? first;
@@ -415,14 +461,14 @@ internal sealed class TabManager : IDisposable
         var step = pendingCycle;
         pendingCycle = 0;
         if (step != 0)
-            (GroupOf(Native.GetForegroundWindow()) ?? focused)?.Cycle(step);
+            (GroupOf(PInvoke.GetForegroundWindow()) ?? focused)?.Cycle(step);
     }
 
     public void MarkFocused(TabGroup group) => focused = group;
 
-    public void MarkAuxiliary(IntPtr hwnd) => auxiliary.Add(hwnd);
+    public void MarkAuxiliary(HWND hwnd) => auxiliary.Add(hwnd);
 
-    public bool ShowsFolder(IntPtr except, string folder)
+    public bool ShowsFolder(HWND except, string folder)
     {
         var executable = Win.ProcessPath(except);
         return groups.Any(group =>
@@ -450,8 +496,10 @@ internal sealed class TabManager : IDisposable
 
     public void Dispose()
     {
+        if (current == this)
+            current = null;
         foreach (var hook in hooks)
-            Native.UnhookWinEvent(hook);
+            PInvoke.UnhookWinEvent(hook);
         hooks.Clear();
         EndDrag();
         pruneTimer.Dispose();
@@ -470,7 +518,7 @@ internal sealed class TabManager : IDisposable
     public void HandOver()
     {
         handingOver = true;
-        Application.Exit();
+        UiThread.Quit();
     }
 
     public int Rank(string identity)
@@ -490,7 +538,7 @@ internal sealed class TabManager : IDisposable
         SaveState();
     }
 
-    public void BeginDrag(TabGroup group, IntPtr hwnd, Point grab)
+    public void BeginDrag(TabGroup group, HWND hwnd, Point grab)
     {
         EndDrag();
         var tab = group.Strip.TabScreenBounds(hwnd);
@@ -508,9 +556,9 @@ internal sealed class TabManager : IDisposable
         dragTimer.Start();
     }
 
-    TabGroup? GroupOf(IntPtr hwnd) => groups.FirstOrDefault(group => group.Contains(hwnd));
+    TabGroup? GroupOf(HWND hwnd) => groups.FirstOrDefault(group => group.Contains(hwnd));
 
-    TabGroup Target(IntPtr hwnd) =>
+    TabGroup Target(HWND hwnd) =>
         focused is not null && groups.Contains(focused) && focused.Accepts(hwnd)
             ? focused
             : groups.FirstOrDefault(group => group.Accepts(hwnd)) ?? CreateGroup();
@@ -532,19 +580,19 @@ internal sealed class TabManager : IDisposable
     }
 
     void OnWinEvent(
-        IntPtr hook,
+        HWINEVENTHOOK hook,
         uint evt,
-        IntPtr hwnd,
+        HWND hwnd,
         int idObject,
         int idChild,
         uint thread,
         uint time
     )
     {
-        if (idObject != Native.OBJID_WINDOW || idChild != 0 || hwnd == IntPtr.Zero)
+        if (idObject != (int)OBJECT_IDENTIFIER.OBJID_WINDOW || idChild != 0 || hwnd == default)
             return;
 
-        if (evt == Native.EVENT_OBJECT_CREATE)
+        if (evt == PInvoke.EVENT_OBJECT_CREATE)
         {
             if (
                 groups.Any(group => group.Tabs.Count > 0)
@@ -557,19 +605,19 @@ internal sealed class TabManager : IDisposable
 
         switch (evt)
         {
-            case Native.EVENT_SYSTEM_FOREGROUND:
+            case PInvoke.EVENT_SYSTEM_FOREGROUND:
                 break;
-            case Native.EVENT_OBJECT_SHOW:
+            case PInvoke.EVENT_OBJECT_SHOW:
                 if (GroupOf(hwnd) is not null)
                     return;
                 break;
-            case Native.EVENT_SYSTEM_MOVESIZESTART:
-            case Native.EVENT_SYSTEM_MINIMIZESTART:
-            case Native.EVENT_SYSTEM_MINIMIZEEND:
-            case Native.EVENT_OBJECT_DESTROY:
-            case Native.EVENT_OBJECT_HIDE:
-            case Native.EVENT_OBJECT_LOCATIONCHANGE:
-            case Native.EVENT_OBJECT_NAMECHANGE:
+            case PInvoke.EVENT_SYSTEM_MOVESIZESTART:
+            case PInvoke.EVENT_SYSTEM_MINIMIZESTART:
+            case PInvoke.EVENT_SYSTEM_MINIMIZEEND:
+            case PInvoke.EVENT_OBJECT_DESTROY:
+            case PInvoke.EVENT_OBJECT_HIDE:
+            case PInvoke.EVENT_OBJECT_LOCATIONCHANGE:
+            case PInvoke.EVENT_OBJECT_NAMECHANGE:
                 if (GroupOf(hwnd) is null)
                     return;
                 break;
@@ -606,13 +654,13 @@ internal sealed class TabManager : IDisposable
         }
     }
 
-    void Handle(uint evt, IntPtr hwnd)
+    void Handle(uint evt, HWND hwnd)
     {
         var group = GroupOf(hwnd);
         switch (evt)
         {
-            case Native.EVENT_SYSTEM_FOREGROUND:
-                if (Native.GetForegroundWindow() != hwnd)
+            case PInvoke.EVENT_SYSTEM_FOREGROUND:
+                if (PInvoke.GetForegroundWindow() != hwnd)
                     return;
                 if (group is not null)
                 {
@@ -620,8 +668,8 @@ internal sealed class TabManager : IDisposable
                     group.OnForeground(hwnd);
                 }
                 else if (
-                    Native.GetWindow(hwnd, Native.GW_OWNER) is var owner
-                    && owner != IntPtr.Zero
+                    PInvoke.GetWindow(hwnd, GET_WINDOW_CMD.GW_OWNER) is var owner
+                    && owner != default
                     && GroupOf(owner) is { } ownerGroup
                     && ownerGroup.Active != owner
                 )
@@ -643,10 +691,10 @@ internal sealed class TabManager : IDisposable
                     each.FollowFocus();
                 break;
 
-            case Native.EVENT_OBJECT_SHOW:
+            case PInvoke.EVENT_OBJECT_SHOW:
                 if (
                     group is null
-                    && Native.IsWindowVisible(hwnd)
+                    && PInvoke.IsWindowVisible(hwnd)
                     && Win.IsVsCodeMain(hwnd)
                     && IsTabbed(hwnd)
                     && !auxiliary.Contains(hwnd)
@@ -654,12 +702,12 @@ internal sealed class TabManager : IDisposable
                     Target(hwnd).Activate(hwnd, focus: true);
                 break;
 
-            case Native.EVENT_OBJECT_HIDE:
-                if (group is not null && !Native.IsWindowVisible(hwnd))
+            case PInvoke.EVENT_OBJECT_HIDE:
+                if (group is not null && !PInvoke.IsWindowVisible(hwnd))
                     group.OnHidden(hwnd);
                 break;
 
-            case Native.EVENT_OBJECT_DESTROY:
+            case PInvoke.EVENT_OBJECT_DESTROY:
                 if (group is not null)
                 {
                     group.Remove(hwnd);
@@ -667,20 +715,20 @@ internal sealed class TabManager : IDisposable
                 }
                 break;
 
-            case Native.EVENT_SYSTEM_MOVESIZESTART:
+            case PInvoke.EVENT_SYSTEM_MOVESIZESTART:
                 group?.OnMoveSizeStart();
                 break;
 
-            case Native.EVENT_OBJECT_LOCATIONCHANGE:
+            case PInvoke.EVENT_OBJECT_LOCATIONCHANGE:
                 group?.OnLocationChange(hwnd);
                 break;
 
-            case Native.EVENT_SYSTEM_MINIMIZESTART:
-            case Native.EVENT_SYSTEM_MINIMIZEEND:
+            case PInvoke.EVENT_SYSTEM_MINIMIZESTART:
+            case PInvoke.EVENT_SYSTEM_MINIMIZEEND:
                 group?.OnMinimize(hwnd);
                 break;
 
-            case Native.EVENT_OBJECT_NAMECHANGE:
+            case PInvoke.EVENT_OBJECT_NAMECHANGE:
                 group?.OnNameChange(hwnd);
                 break;
         }
@@ -690,22 +738,22 @@ internal sealed class TabManager : IDisposable
     {
         foreach (var group in groups.ToList())
         {
-            foreach (var hwnd in group.Tabs.Where(hwnd => !Native.IsWindow(hwnd)).ToList())
+            foreach (var hwnd in group.Tabs.Where(hwnd => !PInvoke.IsWindow(hwnd)).ToList())
                 group.Remove(hwnd);
             DropIfEmpty(group);
         }
-        foreach (var key in titleColors.Keys.Where(key => !Native.IsWindow(key.Hwnd)).ToList())
+        foreach (var key in titleColors.Keys.Where(key => !PInvoke.IsWindow(key.Hwnd)).ToList())
             titleColors.Remove(key);
-        auxiliary.RemoveWhere(hwnd => !Native.IsWindow(hwnd));
+        auxiliary.RemoveWhere(hwnd => !PInvoke.IsWindow(hwnd));
         Win.ForgetExitedProcesses();
-        foreach (var key in titleBars.Keys.Where(key => !Native.IsWindow(key.Hwnd)).ToList())
+        foreach (var key in titleBars.Keys.Where(key => !PInvoke.IsWindow(key.Hwnd)).ToList())
             titleBars.Remove(key);
-        foreach (var key in textHeights.Keys.Where(key => !Native.IsWindow(key.Hwnd)).ToList())
+        foreach (var key in textHeights.Keys.Where(key => !PInvoke.IsWindow(key.Hwnd)).ToList())
             textHeights.Remove(key);
 
         idleSeconds = groups.Sum(group => group.Tabs.Count) == 0 ? idleSeconds + 1 : 0;
         if (idleSeconds >= IdleSecondsBeforeExit)
-            Application.Exit();
+            UiThread.Quit();
     }
 
     void DragTick()
@@ -714,16 +762,22 @@ internal sealed class TabManager : IDisposable
             dragGroup is null
             || !groups.Contains(dragGroup)
             || !dragGroup.Contains(dragWindow)
-            || !Native.IsWindow(dragWindow)
-            || KeyDown(Native.VK_ESCAPE)
+            || !PInvoke.IsWindow(dragWindow)
+            || KeyDown((int)VIRTUAL_KEY.VK_ESCAPE)
         )
         {
             EndDrag();
             return;
         }
 
-        Native.GetCursorPos(out var cursor);
-        if (!KeyDown(SystemInformation.MouseButtonsSwapped ? Native.VK_RBUTTON : Native.VK_LBUTTON))
+        PInvoke.GetCursorPos(out var cursor);
+        if (
+            !KeyDown(
+                PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_SWAPBUTTON) != 0
+                    ? (int)VIRTUAL_KEY.VK_RBUTTON
+                    : (int)VIRTUAL_KEY.VK_LBUTTON
+            )
+        )
         {
             Drop(dragGroup, cursor);
             EndDrag();
@@ -769,10 +823,10 @@ internal sealed class TabManager : IDisposable
         ghost?.Dispose();
         ghost = null;
         dragGroup = null;
-        dragWindow = IntPtr.Zero;
+        dragWindow = default;
     }
 
-    static bool KeyDown(int key) => (Native.GetAsyncKeyState(key) & 0x8000) != 0;
+    static bool KeyDown(int key) => (PInvoke.GetAsyncKeyState(key) & 0x8000) != 0;
 
     bool InTabBar(TabGroup group, Point cursor)
     {

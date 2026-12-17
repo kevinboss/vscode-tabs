@@ -1,98 +1,88 @@
-using System.Drawing.Drawing2D;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace VsCodeTabs;
 
-internal sealed class TabGhost : Form
+internal sealed unsafe class TabGhost(TabLabel label, Palette palette, float scale, Size size)
+    : Overlay
 {
     const byte GhostAlpha = 230;
 
-    readonly TabLabel label;
-    readonly Palette palette;
-    readonly float scale;
+    readonly Canvas canvas = new(transparent: false);
 
-    public TabGhost(TabLabel label, Palette palette, float scale, Size size)
+    protected override void OnHandleCreated()
     {
-        this.label = label;
-        this.palette = palette;
-        this.scale = scale;
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None;
-        DoubleBuffered = true;
-        BackColor = palette.Background;
-        Size = size;
-    }
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            var parameters = base.CreateParams;
-            parameters.ExStyle |=
-                Native.WS_EX_NOACTIVATE
-                | Native.WS_EX_TOOLWINDOW
-                | Native.WS_EX_LAYERED
-                | Native.WS_EX_TRANSPARENT
-                | Native.WS_EX_TOPMOST;
-            return parameters;
-        }
-    }
-
-    protected override bool ShowWithoutActivation => true;
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        Native.SetLayeredWindowAttributes(Handle, 0, GhostAlpha, Native.LWA_ALPHA);
+        _ = PInvoke.SetLayeredWindowAttributes(
+            Handle,
+            default,
+            GhostAlpha,
+            LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA
+        );
+        _ = PInvoke.SetWindowPos(
+            Handle,
+            default,
+            0,
+            0,
+            size.Width,
+            size.Height,
+            SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                | SET_WINDOW_POS_FLAGS.SWP_NOZORDER
+                | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+        );
     }
 
     public void MoveTo(Point location) =>
-        Native.SetWindowPos(
+        _ = PInvoke.SetWindowPos(
             Handle,
-            Native.HWND_TOPMOST,
+            HWND.HWND_TOPMOST,
             location.X,
             location.Y,
             0,
             0,
-            Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+            SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
         );
 
-    public void HideGhost()
+    public void HideGhost() => HideOverlay();
+
+    protected override LRESULT WndProc(uint message, WPARAM wParam, LPARAM lParam)
     {
-        if (IsHandleCreated && Native.IsWindowVisible(Handle))
-            Native.ShowWindow(Handle, Native.SW_HIDE);
+        if (message == PInvoke.WM_ERASEBKGND)
+            return (LRESULT)1;
+        if (message != PInvoke.WM_PAINT)
+            return base.WndProc(message, wParam, lParam);
+        PAINTSTRUCT paint;
+        var hdc = PInvoke.BeginPaint(Handle, &paint);
+        try
+        {
+            Paint(hdc);
+        }
+        finally
+        {
+            _ = PInvoke.EndPaint(Handle, &paint);
+        }
+        return default;
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override void Dispose(bool disposing)
     {
-        var graphics = e.Graphics;
-        graphics.Clear(palette.Background);
-        var bounds = new Rectangle(0, 0, ClientSize.Width - 1, ClientSize.Height - 1);
-        var diameter = S(5) * 2;
-        using (var path = new GraphicsPath())
-        {
-            path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 180, 90);
-            path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 90);
-            path.AddArc(
-                bounds.Right - diameter,
-                bounds.Bottom - diameter,
-                diameter,
-                diameter,
-                0,
-                90
-            );
-            path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90);
-            path.CloseFigure();
-            using var fill = new SolidBrush(palette.Background);
-            using var border = new Pen(palette.ActiveBorder);
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            graphics.FillPath(fill, path);
-            graphics.DrawPath(border, path);
-            graphics.SmoothingMode = SmoothingMode.Default;
-        }
+        canvas.Dispose();
+        base.Dispose(disposing);
+    }
 
-        var nameBounds = Rectangle.FromLTRB(S(10), 0, ClientSize.Width - S(10), ClientSize.Height);
+    void Paint(HDC hdc)
+    {
+        var client = ClientSize;
+        canvas.Begin(hdc, client);
+        canvas.Clear(palette.Background);
+        var bounds = new RectangleF(0, 0, client.Width - 1, client.Height - 1);
+        canvas.FillRoundedRectangle(bounds, S(5), palette.Background);
+        canvas.DrawRoundedRectangle(bounds, S(5), palette.ActiveBorder, 1);
+
+        var nameBounds = Rectangle.FromLTRB(S(10), 0, client.Width - S(10), client.Height);
         var nameSize = LabelText.NameSize(scale);
         var runs = new List<TextRun> { new(label.Name, nameSize, nameBounds, palette.ActiveText) };
         if (label.Detail.Length > 0)
@@ -102,7 +92,7 @@ internal sealed class TabGhost : Form
                 nameBounds.Left + nameWidth + S(6),
                 0,
                 nameBounds.Right,
-                ClientSize.Height
+                client.Height
             );
             if (detailBounds.Width > S(12))
                 runs.Add(
@@ -114,7 +104,8 @@ internal sealed class TabGhost : Form
                     )
                 );
         }
-        LabelText.Draw(graphics, ClientSize, runs);
+        canvas.DrawText(runs);
+        canvas.End();
     }
 
     int S(int value) => (int)Math.Round(value * scale);

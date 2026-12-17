@@ -12,29 +12,17 @@ internal static class Program
         if (!created && !TakeOver(mutex))
             return;
 
-        ApplicationConfiguration.Initialize();
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-
-        using var manager = new TabManager();
-        Application.ThreadException += (_, e) => Fail(manager, e.Exception);
+        TabManager? manager = null;
+        UiThread.Install(exception => Fail(manager, exception));
+        using var owned = manager = new TabManager();
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
             Fail(manager, e.ExceptionObject as Exception);
 
-        using var menu = new ContextMenuStrip();
-        menu.Items.Add("Exit", null, (_, _) => Application.Exit());
-        using var icon = LoadIcon();
-        using var tray = new NotifyIcon
-        {
-            Icon = icon,
-            Text = "Window Tabs",
-            ContextMenuStrip = menu,
-            Visible = true,
-        };
-
+        TrayIcon.Show("Window Tabs", UiThread.Quit);
         manager.Start();
         _ = CommandPipe.Listen(manager);
-        Application.Run();
-        tray.Visible = false;
+        UiThread.Run();
+        TrayIcon.Hide();
     }
 
     static bool TakeOver(Mutex mutex)
@@ -109,15 +97,7 @@ internal static class Program
         }
     }
 
-    static Icon LoadIcon()
-    {
-        using var stream = typeof(Program).Assembly.GetManifestResourceStream("app.ico");
-        return stream is null
-            ? (Icon)SystemIcons.Application.Clone()
-            : new Icon(stream, SystemInformation.SmallIconSize);
-    }
-
-    static void Fail(TabManager manager, Exception? exception)
+    static void Fail(TabManager? manager, Exception? exception)
     {
         try
         {
@@ -125,8 +105,8 @@ internal static class Program
         }
         finally
         {
-            manager.RestoreAll();
-            Application.Exit();
+            manager?.RestoreAll();
+            UiThread.Quit();
         }
     }
 

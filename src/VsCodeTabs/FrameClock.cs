@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Windows.Win32;
 
 namespace VsCodeTabs;
 
@@ -7,7 +8,7 @@ internal interface IAnimated
     void OnFrame();
 }
 
-internal static class FrameClock
+internal static unsafe class FrameClock
 {
     const uint WaitTimeoutMilliseconds = 100;
     const double MinFrameMilliseconds = 4;
@@ -79,11 +80,7 @@ internal static class FrameClock
         {
             try
             {
-                _ = Native.DCompositionWaitForCompositorClock(
-                    0,
-                    IntPtr.Zero,
-                    WaitTimeoutMilliseconds
-                );
+                _ = PInvoke.DCompositionWaitForCompositorClock(0, null, WaitTimeoutMilliseconds);
                 return;
             }
             catch (Exception exception)
@@ -92,7 +89,7 @@ internal static class FrameClock
                 compositorClock = false;
             }
         }
-        if (Native.DwmFlush() != 0)
+        if (PInvoke.DwmFlush().Failed)
             Thread.Sleep(16);
     }
 }

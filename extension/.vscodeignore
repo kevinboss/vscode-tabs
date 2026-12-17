@@ -6,3 +6,5 @@ tsconfig.json
 .oxlintrc.json
 lint/**
 scripts/**
+bin/**
+!bin/vscode-tabs.exe

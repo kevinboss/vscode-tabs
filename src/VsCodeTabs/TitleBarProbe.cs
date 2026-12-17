@@ -1,5 +1,5 @@
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
+using Windows.Win32;
+using Windows.Win32.Foundation;
 
 namespace VsCodeTabs;
 
@@ -20,7 +20,7 @@ internal static class TitleBarProbe
     const int ButtonGapDip = 60;
 
     public static TitleBar? Measure(
-        IntPtr hwnd,
+        HWND hwnd,
         Rectangle visible,
         float scale,
         Rectangle exclude,
@@ -29,8 +29,8 @@ internal static class TitleBarProbe
     {
         int S(int value) => (int)Math.Round(value * scale);
 
-        Native.GetWindowRect(hwnd, out var outerRect);
-        var outer = outerRect.ToRectangle();
+        _ = PInvoke.GetWindowRect(hwnd, out var outerRect);
+        Rectangle outer = outerRect;
         var originX = visible.Left - outer.Left;
         var originY = visible.Top - outer.Top;
         var width = visible.Width;
@@ -222,10 +222,9 @@ internal static class TitleBarProbe
         );
         if (region.Width <= 0 || region.Height <= 0)
             return null;
-        using var bitmap = new Bitmap(region.Width, region.Height, PixelFormat.Format32bppRgb);
-        using (var graphics = Graphics.FromImage(bitmap))
-            graphics.CopyFromScreen(region.Location, Point.Empty, region.Size);
-        var pixels = Pixels(bitmap, new Rectangle(Point.Empty, region.Size));
+        using var screen = new Dib(region.Width, region.Height);
+        screen.CopyFromScreen(region.X, region.Y);
+        var pixels = Pixels(screen, new Rectangle(Point.Empty, region.Size));
         var reference = background.ToArgb();
         return CaptionHeight(
             (x, y) => pixels[y * region.Width + x],
@@ -270,45 +269,25 @@ internal static class TitleBarProbe
         return caption >= s(16) && top + caption <= height ? caption : null;
     }
 
-    static int[]? Capture(IntPtr hwnd, Size size, Rectangle region)
+    static int[]? Capture(HWND hwnd, Size size, Rectangle region)
     {
-        using var bitmap = new Bitmap(
+        using var window = new Dib(
             Math.Min(size.Width, region.Right),
-            Math.Min(size.Height, region.Bottom),
-            PixelFormat.Format32bppRgb
+            Math.Min(size.Height, region.Bottom)
         );
-        using (var graphics = Graphics.FromImage(bitmap))
-        {
-            var dc = graphics.GetHdc();
-            try
-            {
-                if (!Native.PrintWindow(hwnd, dc, Native.PW_RENDERFULLCONTENT))
-                    return null;
-            }
-            finally
-            {
-                graphics.ReleaseHdc(dc);
-            }
-        }
-        return Pixels(bitmap, region);
+        return window.PrintWindow(hwnd) ? Pixels(window, region) : null;
     }
 
-    static int[] Pixels(Bitmap bitmap, Rectangle region)
+    static int[] Pixels(Dib source, Rectangle region)
     {
-        var data = bitmap.LockBits(region, ImageLockMode.ReadOnly, PixelFormat.Format32bppRgb);
-        try
+        var pixels = new int[region.Width * region.Height];
+        for (var y = 0; y < region.Height; y++)
         {
-            var pixels = new int[region.Width * region.Height];
-            for (var y = 0; y < region.Height; y++)
-                Marshal.Copy(data.Scan0 + y * data.Stride, pixels, y * region.Width, region.Width);
-            for (var i = 0; i < pixels.Length; i++)
-                pixels[i] |= unchecked((int)0xFF000000);
-            return pixels;
+            var row = source.Row(region.Top + y).Slice(region.Left, region.Width);
+            for (var x = 0; x < region.Width; x++)
+                pixels[y * region.Width + x] = unchecked((int)(row[x] | 0xFF000000));
         }
-        finally
-        {
-            bitmap.UnlockBits(data);
-        }
+        return pixels;
     }
 
     static int Distance(int a, int b) =>

@@ -1,22 +1,26 @@
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
+
 namespace VsCodeTabs;
 
-internal sealed class Transitions : IDisposable
+internal sealed unsafe class Transitions : IDisposable
 {
-    readonly Dictionary<IntPtr, long> quietUntil = [];
-    readonly System.Windows.Forms.Timer timer = new() { Interval = 50 };
+    readonly Dictionary<HWND, long> quietUntil = [];
+    readonly UiTimer timer = new() { Interval = 50 };
 
     public Transitions() => timer.Tick += (_, _) => Restore(all: false);
 
-    public void Hold(IntPtr hwnd, int milliseconds) =>
+    public void Hold(HWND hwnd, int milliseconds) =>
         Quiet(
             hwnd,
             Math.Max(Environment.TickCount64 + milliseconds, quietUntil.GetValueOrDefault(hwnd))
         );
 
-    public void ReleaseAfter(IntPtr hwnd, int milliseconds) =>
+    public void ReleaseAfter(HWND hwnd, int milliseconds) =>
         Quiet(hwnd, Environment.TickCount64 + milliseconds);
 
-    public static void Enable(IntPtr hwnd) => Set(hwnd, enabled: true);
+    public static void Enable(HWND hwnd) => Set(hwnd, enabled: true);
 
     public void Dispose()
     {
@@ -24,7 +28,7 @@ internal sealed class Transitions : IDisposable
         timer.Dispose();
     }
 
-    void Quiet(IntPtr hwnd, long until)
+    void Quiet(HWND hwnd, long until)
     {
         Set(hwnd, enabled: false);
         quietUntil[hwnd] = until;
@@ -42,20 +46,20 @@ internal sealed class Transitions : IDisposable
         )
         {
             quietUntil.Remove(hwnd);
-            if (Native.IsWindow(hwnd))
+            if (PInvoke.IsWindow(hwnd))
                 Set(hwnd, enabled: true);
         }
         if (quietUntil.Count == 0)
             timer.Stop();
     }
 
-    static void Set(IntPtr hwnd, bool enabled)
+    static void Set(HWND hwnd, bool enabled)
     {
         var disabled = enabled ? 0 : 1;
-        _ = Native.DwmSetWindowAttribute(
+        _ = PInvoke.DwmSetWindowAttribute(
             hwnd,
-            Native.DWMWA_TRANSITIONS_FORCEDISABLED,
-            ref disabled,
+            DWMWINDOWATTRIBUTE.DWMWA_TRANSITIONS_FORCEDISABLED,
+            &disabled,
             sizeof(int)
         );
     }

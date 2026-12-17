@@ -1,8 +1,13 @@
-using System.Drawing.Drawing2D;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
+using Windows.Win32.UI.Accessibility;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace VsCodeTabs;
 
-internal sealed class TabStrip : Form, IAnimated
+internal sealed unsafe class TabStrip : Win32Window, IAnimated
 {
     const int AppIconSlotDip = 35;
     const int AppIconDip = 16;
@@ -14,8 +19,9 @@ internal sealed class TabStrip : Form, IAnimated
 
     readonly TabGroup group;
     readonly TabHover card = new();
-    readonly System.Windows.Forms.Timer cardTimer = new();
-    readonly List<(IntPtr Hwnd, Rectangle Tab, Rectangle Close, TabLabel Label)> layout = [];
+    readonly UiTimer cardTimer = new();
+    readonly Canvas canvas = new(transparent: false);
+    readonly List<(HWND Hwnd, Rectangle Tab, Rectangle Close, TabLabel Label)> layout = [];
     Palette palette = Palette.From(
         Color.FromArgb(0x18, 0x18, 0x18),
         Color.Empty,
@@ -26,8 +32,8 @@ internal sealed class TabStrip : Form, IAnimated
     int tabGap = ThemeHints.Default.TabGap;
     ThemeHints checkedHints = ThemeHints.Default;
     bool hintsMatch = true;
-    IntPtr cardTab;
-    IntPtr cardBlocked;
+    HWND cardTab;
+    HWND cardBlocked;
     long cardHiddenAt = long.MinValue / 2;
     Rectangle plus;
     float scale = 1f;
@@ -38,28 +44,27 @@ internal sealed class TabStrip : Form, IAnimated
     Point dragOrigin;
     bool dragging;
     int dropIndex = -1;
-    readonly System.Windows.Forms.Timer pollTimer = new() { Interval = 30 };
+    readonly UiTimer pollTimer = new() { Interval = 30 };
+    bool trackingLeave;
     bool passThrough;
-    IntPtr owner;
+    HWND owner;
     Rectangle placed;
     int iconArea;
     int topInset;
-    Icon? appIcon;
-    (string Path, int Size) appIconKey;
     bool motion = true;
-    readonly Dictionary<IntPtr, long> loadingSeen = [];
-    readonly Dictionary<IntPtr, (long Start, long FadeSince)> fades = [];
+    readonly Dictionary<HWND, long> loadingSeen = [];
+    readonly Dictionary<HWND, (long Start, long FadeSince)> fades = [];
 
     public TabStrip(TabGroup group)
+        : base(
+            WINDOW_EX_STYLE.WS_EX_NOACTIVATE
+                | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW
+                | WINDOW_EX_STYLE.WS_EX_LAYERED,
+            WINDOW_STYLE.WS_POPUP,
+            "Window Tabs"
+        )
     {
         this.group = group;
-        FormBorderStyle = FormBorderStyle.None;
-        ShowInTaskbar = false;
-        StartPosition = FormStartPosition.Manual;
-        AutoScaleMode = AutoScaleMode.None;
-        DoubleBuffered = true;
-        BackColor = palette.Background;
-        Text = "Window Tabs";
         pollTimer.Tick += (_, _) =>
         {
             Recover();
@@ -86,9 +91,14 @@ internal sealed class TabStrip : Form, IAnimated
     void UpdateAnimation()
     {
         var now = Environment.TickCount64;
+        BOOL enabled;
         motion =
-            !Native.SystemParametersInfo(Native.SPI_GETCLIENTAREAANIMATION, 0, out var enabled, 0)
-            || enabled;
+            !PInvoke.SystemParametersInfo(
+                SYSTEM_PARAMETERS_INFO_ACTION.SPI_GETCLIENTAREAANIMATION,
+                0,
+                &enabled,
+                0
+            ) || enabled;
         foreach (var (hwnd, start) in loadingSeen)
         {
             if (!group.IsLoading(hwnd))
@@ -105,13 +115,13 @@ internal sealed class TabStrip : Form, IAnimated
         )
             fades.Remove(hwnd);
         var animating = group.PendingCount > 0 || loadingSeen.Count > 0 || fades.Count > 0;
-        if (animating && motion && IsHandleCreated && Native.IsWindowVisible(Handle))
+        if (animating && motion && IsHandleCreated && PInvoke.IsWindowVisible(Handle))
             FrameClock.Subscribe(this);
         else
             FrameClock.Unsubscribe(this);
     }
 
-    double InsertProgress(IntPtr hwnd)
+    double InsertProgress(HWND hwnd)
     {
         if (!motion || !group.IsLoading(hwnd))
             return 1;
@@ -123,7 +133,7 @@ internal sealed class TabStrip : Form, IAnimated
         return CubicBezier(elapsed, 0, 0, 0, 1);
     }
 
-    double ShimmerIntensity(IntPtr hwnd, long now)
+    double ShimmerIntensity(HWND hwnd, long now)
     {
         if (!motion)
             return 0;
@@ -134,30 +144,16 @@ internal sealed class TabStrip : Form, IAnimated
         return 0;
     }
 
-    long ShimmerStart(IntPtr hwnd) =>
+    long ShimmerStart(HWND hwnd) =>
         group.IsLoading(hwnd) ? group.LoadingSince(hwnd)
         : fades.TryGetValue(hwnd, out var fade) ? fade.Start
         : 0;
 
-    protected override CreateParams CreateParams
+    protected override void OnHandleCreated()
     {
-        get
-        {
-            var parameters = base.CreateParams;
-            parameters.ExStyle |=
-                Native.WS_EX_NOACTIVATE | Native.WS_EX_TOOLWINDOW | Native.WS_EX_LAYERED;
-            return parameters;
-        }
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
         passThrough = false;
         ResetLayering();
     }
-
-    protected override bool ShowWithoutActivation => true;
 
     public Palette Colors => palette;
 
@@ -167,10 +163,10 @@ internal sealed class TabStrip : Form, IAnimated
     {
         get
         {
-            if (!Native.IsWindowVisible(Handle))
+            if (!PInvoke.IsWindowVisible(Handle))
                 return Rectangle.Empty;
-            Native.GetWindowRect(Handle, out var rect);
-            return rect.ToRectangle();
+            _ = PInvoke.GetWindowRect(Handle, out var rect);
+            return rect;
         }
     }
 
@@ -199,41 +195,41 @@ internal sealed class TabStrip : Form, IAnimated
         }
     }
 
-    public void Attach(IntPtr parent)
+    public void Attach(HWND parent)
     {
         var handle = Handle;
-        if (parent == owner && Native.GetParent(handle) == parent)
+        if (parent == owner && PInvoke.GetParent(handle) == parent)
             return;
         owner = parent;
-        var current = Native.GetParent(handle);
-        var wasTopLevel = current == IntPtr.Zero || current == Native.GetDesktopWindow();
-        var style = Native.GetWindowLongPtr(handle, Native.GWL_STYLE).ToInt64();
-        style = (style & ~Native.WS_POPUP) | Native.WS_CHILD | Native.WS_CLIPSIBLINGS;
-        Native.SetWindowLongPtr(handle, Native.GWL_STYLE, new IntPtr(style));
-        Native.SetParent(handle, parent);
+        var current = PInvoke.GetParent(handle);
+        var wasTopLevel = current == default || current == PInvoke.GetDesktopWindow();
+        var style = Win.Style(handle);
+        style =
+            (style & ~(long)WINDOW_STYLE.WS_POPUP)
+            | (long)WINDOW_STYLE.WS_CHILD
+            | (long)WINDOW_STYLE.WS_CLIPSIBLINGS;
+        Win.SetStyle(handle, style);
+        PInvoke.SetParent(handle, parent);
         if (wasTopLevel)
             ResetLayering();
     }
 
     void ResetLayering()
     {
-        var exStyle = Native.GetWindowLongPtr(Handle, Native.GWL_EXSTYLE).ToInt64();
-        Native.SetWindowLongPtr(
+        var exStyle = Win.ExStyle(Handle);
+        Win.SetExStyle(Handle, exStyle & ~(long)WINDOW_EX_STYLE.WS_EX_LAYERED);
+        Win.SetExStyle(Handle, exStyle | (long)WINDOW_EX_STYLE.WS_EX_LAYERED);
+        _ = PInvoke.SetLayeredWindowAttributes(
             Handle,
-            Native.GWL_EXSTYLE,
-            new IntPtr(exStyle & ~(long)Native.WS_EX_LAYERED)
+            default,
+            255,
+            LAYERED_WINDOW_ATTRIBUTES_FLAGS.LWA_ALPHA
         );
-        Native.SetWindowLongPtr(
-            Handle,
-            Native.GWL_EXSTYLE,
-            new IntPtr(exStyle | Native.WS_EX_LAYERED)
-        );
-        Native.SetLayeredWindowAttributes(Handle, 0, 255, Native.LWA_ALPHA);
     }
 
-    public IntPtr AttachedTo => owner;
+    public HWND AttachedTo => owner;
 
-    public void Mirror(TabStrip source, IntPtr parent, TitleBar from, TitleBar to, float newScale)
+    public void Mirror(TabStrip source, HWND parent, TitleBar from, TitleBar to, float newScale)
     {
         SetScale(newScale);
         iconArea = source.iconArea + to.LeftInset - from.LeftInset;
@@ -241,26 +237,22 @@ internal sealed class TabStrip : Form, IAnimated
         placed = source.placed;
         hoverDelay = source.hoverDelay;
         tabGap = source.tabGap;
-        if (palette != source.palette)
-        {
-            palette = source.palette;
-            BackColor = palette.Background;
-        }
+        palette = source.palette;
         Attach(parent);
-        Native.GetWindowRect(source.Handle, out var rect);
-        var bounds = rect.ToRectangle();
+        _ = PInvoke.GetWindowRect(source.Handle, out var rect);
+        Rectangle bounds = rect;
         var origin = bounds.Location;
-        Native.ScreenToClient(source.owner, ref origin);
+        PInvoke.ScreenToClient(source.owner, ref origin);
         var width = Math.Max(0, bounds.Width - to.RightInset + from.RightInset);
         var height = Math.Max(0, bounds.Height + to.Height - from.Height);
-        Native.SetWindowPos(
+        PInvoke.SetWindowPos(
             Handle,
-            Native.HWND_TOP,
+            HWND.HWND_TOP,
             origin.X,
             origin.Y + to.Top - from.Top,
             width,
             height,
-            Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
         );
         Invalidate();
         Update();
@@ -279,18 +271,18 @@ internal sealed class TabStrip : Form, IAnimated
         topInset = newTopInset;
         SetScale(newScale);
         placed = bounds;
-        if (owner != IntPtr.Zero)
+        if (owner != default)
             Attach(owner);
         var origin = bounds.Location;
-        Native.ScreenToClient(owner, ref origin);
-        Native.SetWindowPos(
+        PInvoke.ScreenToClient(owner, ref origin);
+        PInvoke.SetWindowPos(
             Handle,
-            Native.HWND_TOP,
+            HWND.HWND_TOP,
             origin.X,
             origin.Y,
             bounds.Width,
             bounds.Height,
-            Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
         );
         Invalidate();
         Update();
@@ -298,15 +290,15 @@ internal sealed class TabStrip : Form, IAnimated
 
     void Recover()
     {
-        if (owner == IntPtr.Zero)
+        if (owner == default)
             return;
-        if (!Native.IsWindow(owner))
+        if (!PInvoke.IsWindow(owner))
         {
             if (IsHandleCreated)
                 HideStrip();
             return;
         }
-        if (IsHandleCreated && Native.GetParent(Handle) == owner)
+        if (IsHandleCreated && PInvoke.GetParent(Handle) == owner)
             return;
         Place(placed, scale, iconArea, topInset);
     }
@@ -318,8 +310,8 @@ internal sealed class TabStrip : Form, IAnimated
         hoverPlus = false;
         dropIndex = -1;
         HideCard();
-        if (Native.IsWindowVisible(Handle))
-            Native.ShowWindow(Handle, Native.SW_HIDE);
+        if (PInvoke.IsWindowVisible(Handle))
+            PInvoke.ShowWindow(Handle, SHOW_WINDOW_CMD.SW_HIDE);
     }
 
     public void ApplyTheme(TitleColors colors, ThemeHints hints, bool focused)
@@ -340,28 +332,136 @@ internal sealed class TabStrip : Form, IAnimated
             return;
         palette = next;
         tabGap = hints.TabGap;
-        BackColor = colors.Background;
         Invalidate();
     }
 
-    protected override void WndProc(ref Message m)
+    enum MouseButton
     {
-        if (m.Msg == Native.WM_MOUSEACTIVATE)
-        {
-            m.Result = Native.MA_NOACTIVATE;
-            return;
-        }
-        base.WndProc(ref m);
+        None,
+        Left,
+        Right,
+        Middle,
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    protected override LRESULT WndProc(uint message, WPARAM wParam, LPARAM lParam)
+    {
+        switch (message)
+        {
+            case PInvoke.WM_MOUSEACTIVATE:
+                return (LRESULT)(nint)PInvoke.MA_NOACTIVATE;
+            case PInvoke.WM_ERASEBKGND:
+                return (LRESULT)1;
+            case PInvoke.WM_PAINT:
+                PAINTSTRUCT paint;
+                var hdc = PInvoke.BeginPaint(Handle, &paint);
+                try
+                {
+                    Paint(hdc);
+                }
+                finally
+                {
+                    _ = PInvoke.EndPaint(Handle, &paint);
+                }
+                return default;
+            case PInvoke.WM_LBUTTONDOWN or PInvoke.WM_LBUTTONDBLCLK:
+                Press(MouseButton.Left, lParam);
+                return default;
+            case PInvoke.WM_RBUTTONDOWN or PInvoke.WM_RBUTTONDBLCLK:
+                Press(MouseButton.Right, lParam);
+                return default;
+            case PInvoke.WM_MBUTTONDOWN or PInvoke.WM_MBUTTONDBLCLK:
+                Press(MouseButton.Middle, lParam);
+                return default;
+            case PInvoke.WM_LBUTTONUP:
+                Release(MouseButton.Left, lParam);
+                return default;
+            case PInvoke.WM_RBUTTONUP:
+                Release(MouseButton.Right, lParam);
+                return default;
+            case PInvoke.WM_MBUTTONUP:
+                Release(MouseButton.Middle, lParam);
+                return default;
+            case PInvoke.WM_MOUSEMOVE:
+                TrackLeave();
+                OnMouseMove(Held(wParam), Location(lParam));
+                return default;
+            case PInvoke.WM_MOUSELEAVE:
+                trackingLeave = false;
+                OnMouseLeave();
+                return default;
+        }
+        return base.WndProc(message, wParam, lParam);
+    }
+
+    void Press(MouseButton button, LPARAM lParam)
+    {
+        _ = PInvoke.SetCapture(Handle);
+        OnMouseDown(button, Location(lParam));
+    }
+
+    void Release(MouseButton button, LPARAM lParam)
+    {
+        _ = PInvoke.ReleaseCapture();
+        OnMouseUp(button, Location(lParam));
+    }
+
+    void TrackLeave()
+    {
+        if (trackingLeave)
+            return;
+        var track = new TRACKMOUSEEVENT
+        {
+            cbSize = (uint)sizeof(TRACKMOUSEEVENT),
+            dwFlags = TRACKMOUSEEVENT_FLAGS.TME_LEAVE,
+            hwndTrack = Handle,
+        };
+        trackingLeave = PInvoke.TrackMouseEvent(ref track);
+    }
+
+    static Point Location(LPARAM lParam) =>
+        new((short)(lParam.Value & 0xFFFF), (short)((lParam.Value >> 16) & 0xFFFF));
+
+    static MouseButton Held(WPARAM wParam)
+    {
+        const nuint Left = 0x0001;
+        const nuint Right = 0x0002;
+        const nuint Middle = 0x0010;
+        const nuint Extra = 0x0060;
+        return (wParam.Value & (Left | Right | Middle | Extra)) switch
+        {
+            0 => MouseButton.None,
+            Left => MouseButton.Left,
+            Right => MouseButton.Right,
+            Middle => MouseButton.Middle,
+            _ => (MouseButton)(-1),
+        };
+    }
+
+    static bool AnyMouseButtonDown()
+    {
+        foreach (
+            var key in new[]
+            {
+                VIRTUAL_KEY.VK_LBUTTON,
+                VIRTUAL_KEY.VK_RBUTTON,
+                VIRTUAL_KEY.VK_MBUTTON,
+                VIRTUAL_KEY.VK_XBUTTON1,
+                VIRTUAL_KEY.VK_XBUTTON2,
+            }
+        )
+            if (PInvoke.GetKeyState((int)key) < 0)
+                return true;
+        return false;
+    }
+
+    void Paint(HDC hdc)
     {
         UpdateAnimation();
         Arrange();
         var now = Environment.TickCount64;
-        var graphics = e.Graphics;
-        graphics.Clear(palette.Background);
-        DrawAppIcon(graphics);
+        canvas.Begin(hdc, ClientSize);
+        canvas.Clear(palette.Background);
+        DrawAppIcon();
 
         bool IsActive(int index) =>
             group.PendingCount > 0
@@ -371,23 +471,17 @@ internal sealed class TabStrip : Form, IAnimated
             index == hoverIndex && !TabGroup.IsPlaceholder(layout[index].Hwnd);
         bool IsHighlighted(int index) => IsActive(index) || IsHovered(index);
 
-        using (var separator = new SolidBrush(palette.Separator))
+        for (var i = 0; i + 1 < layout.Count; i++)
         {
-            for (var i = 0; i + 1 < layout.Count; i++)
-            {
-                if (IsHighlighted(i) || IsHighlighted(i + 1))
-                    continue;
-                var x = (layout[i].Tab.Right + layout[i + 1].Tab.Left) / 2;
-                var height = S(16);
-                var tab = layout[i].Tab;
-                graphics.FillRectangle(
-                    separator,
-                    x,
-                    tab.Top + (tab.Height - height) / 2,
-                    Math.Max(1, S(1)),
-                    height
-                );
-            }
+            if (IsHighlighted(i) || IsHighlighted(i + 1))
+                continue;
+            var x = (layout[i].Tab.Right + layout[i + 1].Tab.Left) / 2;
+            var height = S(16);
+            var tab = layout[i].Tab;
+            canvas.FillRectangle(
+                new RectangleF(x, tab.Top + (tab.Height - height) / 2, Math.Max(1, S(1)), height),
+                palette.Separator
+            );
         }
 
         var runs = new List<TextRun>(layout.Count * 2);
@@ -404,15 +498,13 @@ internal sealed class TabStrip : Form, IAnimated
 
             if (isActive)
                 FillRounded(
-                    graphics,
                     Fade(palette.ActiveBackground),
                     tab,
                     palette.ActiveOutline.IsEmpty ? default : Fade(palette.ActiveOutline)
                 );
             else if (isHovered)
-                FillRounded(graphics, Fade(palette.HoverBackground), tab);
+                FillRounded(Fade(palette.HoverBackground), tab);
             DrawShimmer(
-                graphics,
                 tab,
                 ShimmerIntensity(hwnd, now),
                 now - ShimmerStart(hwnd) - InsertMilliseconds
@@ -454,19 +546,15 @@ internal sealed class TabStrip : Form, IAnimated
             if ((isActive || isHovered) && !isPlaceholder)
             {
                 if (isHovered && hoverClose)
-                    FillRounded(
-                        graphics,
-                        isActive ? palette.ButtonHover : palette.HoverButton,
-                        close
-                    );
-                DrawGlyph(graphics, close, Fade(nameColor), cross: true);
+                    FillRounded(isActive ? palette.ButtonHover : palette.HoverButton, close);
+                DrawGlyph(close, Fade(nameColor), cross: true);
             }
         }
 
         if (hoverPlus)
-            FillRounded(graphics, palette.IconHover, plus);
-        DrawGlyph(graphics, plus, palette.Icon, cross: false);
-        LabelText.Draw(graphics, ClientSize, runs);
+            FillRounded(palette.IconHover, plus);
+        DrawGlyph(plus, palette.Icon, cross: false);
+        canvas.DrawText(runs);
 
         if (dropIndex >= 0 && layout.Count > 0)
         {
@@ -475,9 +563,12 @@ internal sealed class TabStrip : Form, IAnimated
                     ? layout[dropIndex].Tab.Left - S(1)
                     : layout[^1].Tab.Right + S(1);
             var tab = layout[0].Tab;
-            using var marker = new SolidBrush(palette.ActiveText);
-            graphics.FillRectangle(marker, edge - S(1), tab.Top, Math.Max(2, S(2)), tab.Height);
+            canvas.FillRectangle(
+                new RectangleF(edge - S(1), tab.Top, Math.Max(2, S(2)), tab.Height),
+                palette.ActiveText
+            );
         }
+        canvas.End();
     }
 
     public void SetDropIndex(int index)
@@ -488,7 +579,7 @@ internal sealed class TabStrip : Form, IAnimated
         Invalidate();
     }
 
-    public Rectangle TabScreenBounds(IntPtr hwnd)
+    public Rectangle TabScreenBounds(HWND hwnd)
     {
         Arrange();
         var index = layout.FindIndex(entry => entry.Hwnd == hwnd);
@@ -499,37 +590,40 @@ internal sealed class TabStrip : Form, IAnimated
         return new Rectangle(origin.X + tab.X, origin.Y + tab.Y, tab.Width, tab.Height);
     }
 
-    protected override void OnMouseDown(MouseEventArgs e)
+    void OnMouseDown(MouseButton button, Point location)
     {
         HideCard();
         Arrange();
-        var pressed = IndexAt(e.Location);
-        cardBlocked = pressed >= 0 ? layout[pressed].Hwnd : IntPtr.Zero;
-        if (e.Button != MouseButtons.Left)
+        var pressed = IndexAt(location);
+        cardBlocked = pressed >= 0 ? layout[pressed].Hwnd : default;
+        if (button != MouseButton.Left)
             return;
-        var index = IndexAt(e.Location);
+        var index = IndexAt(location);
         if (
             index < 0
             || TabGroup.IsPlaceholder(layout[index].Hwnd)
-            || layout[index].Close.Contains(e.Location)
+            || layout[index].Close.Contains(location)
         )
             return;
 
         dragIndex = index;
-        dragOrigin = e.Location;
+        dragOrigin = location;
         dragging = false;
         group.Switch(layout[index].Hwnd);
     }
 
-    protected override void OnMouseMove(MouseEventArgs e)
+    void OnMouseMove(MouseButton button, Point location)
     {
         Arrange();
-        if (dragIndex >= 0 && e.Button == MouseButtons.Left)
+        if (dragIndex >= 0 && button == MouseButton.Left)
         {
             if (
                 !dragging
                 && dragIndex < layout.Count
-                && (Math.Abs(e.X - dragOrigin.X) > S(4) || Math.Abs(e.Y - dragOrigin.Y) > S(4))
+                && (
+                    Math.Abs(location.X - dragOrigin.X) > S(4)
+                    || Math.Abs(location.Y - dragOrigin.Y) > S(4)
+                )
             )
             {
                 dragging = true;
@@ -542,9 +636,9 @@ internal sealed class TabStrip : Form, IAnimated
             return;
         }
 
-        var hovered = IndexAt(e.Location);
-        var overClose = hovered >= 0 && layout[hovered].Close.Contains(e.Location);
-        var overPlus = plus.Contains(e.Location);
+        var hovered = IndexAt(location);
+        var overClose = hovered >= 0 && layout[hovered].Close.Contains(location);
+        var overPlus = plus.Contains(location);
         if (hovered != hoverIndex || overClose != hoverClose || overPlus != hoverPlus)
         {
             hoverIndex = hovered;
@@ -556,21 +650,21 @@ internal sealed class TabStrip : Form, IAnimated
         UpdateCard(
             hovered >= 0 && !TabGroup.IsPlaceholder(layout[hovered].Hwnd)
                 ? layout[hovered].Hwnd
-                : IntPtr.Zero
+                : default
         );
     }
 
-    void UpdateCard(IntPtr hwnd)
+    void UpdateCard(HWND hwnd)
     {
-        if (hwnd != IntPtr.Zero && hwnd == cardBlocked)
+        if (hwnd != default && hwnd == cardBlocked)
             return;
-        cardBlocked = IntPtr.Zero;
+        cardBlocked = default;
         if (hwnd == cardTab)
             return;
         var recent = card.Showing || Environment.TickCount64 - cardHiddenAt < CardGraceMilliseconds;
         HideCard();
         cardTab = hwnd;
-        if (hwnd == IntPtr.Zero)
+        if (hwnd == default)
             return;
         if (recent)
         {
@@ -604,27 +698,27 @@ internal sealed class TabStrip : Form, IAnimated
     void HideCard()
     {
         cardTimer.Stop();
-        cardTab = IntPtr.Zero;
+        cardTab = default;
         if (!card.Showing)
             return;
         card.HideCard();
         cardHiddenAt = Environment.TickCount64;
     }
 
-    protected override void OnMouseUp(MouseEventArgs e)
+    void OnMouseUp(MouseButton button, Point location)
     {
         Arrange();
-        var index = IndexAt(e.Location);
+        var index = IndexAt(location);
         if (index >= 0 && TabGroup.IsPlaceholder(layout[index].Hwnd))
             index = -1;
-        if (e.Button == MouseButtons.Left && !dragging)
+        if (button == MouseButton.Left && !dragging)
         {
-            if (index >= 0 && layout[index].Close.Contains(e.Location))
+            if (index >= 0 && layout[index].Close.Contains(location))
                 group.Close(layout[index].Hwnd);
-            else if (plus.Contains(e.Location))
+            else if (plus.Contains(location))
                 group.NewTab();
         }
-        else if (e.Button == MouseButtons.Middle && index >= 0)
+        else if (button == MouseButton.Middle && index >= 0)
         {
             group.Close(layout[index].Hwnd);
         }
@@ -632,14 +726,13 @@ internal sealed class TabStrip : Form, IAnimated
         dragging = false;
     }
 
-    protected override void OnMouseLeave(EventArgs e)
+    void OnMouseLeave()
     {
         hoverIndex = -1;
         hoverClose = false;
         hoverPlus = false;
         HideCard();
         Invalidate();
-        base.OnMouseLeave(e);
     }
 
     protected override void Dispose(bool disposing)
@@ -650,35 +743,37 @@ internal sealed class TabStrip : Form, IAnimated
             cardTimer.Dispose();
             card.Dispose();
             pollTimer.Dispose();
-            appIcon?.Dispose();
+            canvas.Dispose();
         }
         base.Dispose(disposing);
     }
 
     void StayOnTop()
     {
-        if (owner == IntPtr.Zero || !Native.IsWindowVisible(Handle))
+        if (owner == default || !PInvoke.IsWindowVisible(Handle))
             return;
-        var above = Native.GetWindow(Handle, Native.GW_HWNDPREV);
-        while (above != IntPtr.Zero && !Native.IsWindowVisible(above))
-            above = Native.GetWindow(above, Native.GW_HWNDPREV);
-        if (above != IntPtr.Zero)
-            Native.SetWindowPos(
+        var above = PInvoke.GetWindow(Handle, GET_WINDOW_CMD.GW_HWNDPREV);
+        while (above != default && !PInvoke.IsWindowVisible(above))
+            above = PInvoke.GetWindow(above, GET_WINDOW_CMD.GW_HWNDPREV);
+        if (above != default)
+            PInvoke.SetWindowPos(
                 Handle,
-                Native.HWND_TOP,
+                HWND.HWND_TOP,
                 0,
                 0,
                 0,
                 0,
-                Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE
+                SET_WINDOW_POS_FLAGS.SWP_NOMOVE
+                    | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                    | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
             );
     }
 
     void UpdatePassThrough()
     {
-        if (!Native.IsWindowVisible(Handle) || MouseButtons != MouseButtons.None)
+        if (!PInvoke.IsWindowVisible(Handle) || AnyMouseButtonDown())
             return;
-        Native.GetCursorPos(out var cursor);
+        PInvoke.GetCursorPos(out var cursor);
         var bounds = ScreenBounds;
         if (!bounds.Contains(cursor))
             return;
@@ -692,9 +787,11 @@ internal sealed class TabStrip : Form, IAnimated
         if (value == passThrough)
             return;
         passThrough = value;
-        var style = Native.GetWindowLongPtr(Handle, Native.GWL_EXSTYLE).ToInt64();
-        style = value ? style | Native.WS_EX_TRANSPARENT : style & ~(long)Native.WS_EX_TRANSPARENT;
-        Native.SetWindowLongPtr(Handle, Native.GWL_EXSTYLE, new IntPtr(style));
+        var style = Win.ExStyle(Handle);
+        style = value
+            ? style | (long)WINDOW_EX_STYLE.WS_EX_TRANSPARENT
+            : style & ~(long)WINDOW_EX_STYLE.WS_EX_TRANSPARENT;
+        Win.SetExStyle(Handle, style);
     }
 
     void Arrange()
@@ -747,27 +844,12 @@ internal sealed class TabStrip : Form, IAnimated
         plus = new Rectangle(x + S(4), top + (height - plusSize) / 2, plusSize, plusSize);
     }
 
-    void DrawAppIcon(Graphics graphics)
+    void DrawAppIcon()
     {
         var size = S(AppIconDip);
-        if (iconArea < size || owner == IntPtr.Zero || Win.ProcessPath(owner) is not { } path)
+        if (iconArea < size || owner == default || Win.ProcessPath(owner) is not { } path)
             return;
-        if (appIconKey != (path, size))
-        {
-            appIcon?.Dispose();
-            appIcon = Icon.ExtractIcon(path, 0, size);
-            appIconKey = (path, size);
-        }
-        if (appIcon is not null)
-            graphics.DrawIcon(
-                appIcon,
-                new Rectangle(
-                    (S(AppIconSlotDip) - size) / 2,
-                    (ClientSize.Height - size) / 2,
-                    size,
-                    size
-                )
-            );
+        canvas.DrawIcon(path, (S(AppIconSlotDip) - size) / 2, (ClientSize.Height - size) / 2, size);
     }
 
     int TabWidth(TabLabel label) =>
@@ -795,43 +877,19 @@ internal sealed class TabStrip : Form, IAnimated
         return insert ? layout.Count : Math.Max(0, layout.Count - 1);
     }
 
-    GraphicsPath RoundedPath(Rectangle bounds)
-    {
-        var diameter = Math.Min(S(5) * 2, Math.Min(bounds.Width, bounds.Height));
-        var path = new GraphicsPath();
-        if (diameter <= 0)
-        {
-            path.AddRectangle(bounds);
-            return path;
-        }
-        path.AddArc(bounds.Left, bounds.Top, diameter, diameter, 180, 90);
-        path.AddArc(bounds.Right - diameter, bounds.Top, diameter, diameter, 270, 90);
-        path.AddArc(bounds.Right - diameter, bounds.Bottom - diameter, diameter, diameter, 0, 90);
-        path.AddArc(bounds.Left, bounds.Bottom - diameter, diameter, diameter, 90, 90);
-        path.CloseFigure();
-        return path;
-    }
-
-    void FillRounded(Graphics graphics, Color color, Rectangle bounds, Color border = default)
+    void FillRounded(Color color, Rectangle bounds, Color border = default)
     {
         if (bounds.Width <= 1 || bounds.Height <= 1)
             return;
         var outline = border.IsEmpty
             ? bounds
             : new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1);
-        using var path = RoundedPath(outline);
-        using var brush = new SolidBrush(color);
-        graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        graphics.FillPath(brush, path);
+        canvas.FillRoundedRectangle(outline, S(5), color);
         if (!border.IsEmpty)
-        {
-            using var pen = new Pen(border, Math.Max(1f, (float)Math.Floor(scale)));
-            graphics.DrawPath(pen, path);
-        }
-        graphics.SmoothingMode = SmoothingMode.Default;
+            canvas.DrawRoundedRectangle(outline, S(5), border, Math.Max(1f, MathF.Floor(scale)));
     }
 
-    void DrawShimmer(Graphics graphics, Rectangle tab, double intensity, long elapsed)
+    void DrawShimmer(Rectangle tab, double intensity, long elapsed)
     {
         var inset = Math.Max(1, S(1));
         var inner = Rectangle.Inflate(tab, -inset, -inset);
@@ -843,27 +901,15 @@ internal sealed class TabStrip : Form, IAnimated
             tab.Left
             - band
             + (int)Math.Round((tab.Width + band) * CubicBezier(phase, 0.4, 0, 0.6, 1));
-        var bandBounds = new Rectangle(left, tab.Top, band, tab.Height);
         var clear = Color.FromArgb(0, palette.Shimmer);
         var peak = Color.FromArgb((int)Math.Round(255 * intensity), palette.Shimmer);
-        using var brush = new LinearGradientBrush(
-            bandBounds,
-            clear,
-            clear,
-            LinearGradientMode.Horizontal
-        )
-        {
-            InterpolationColors = new ColorBlend
-            {
-                Colors = [clear, peak, clear],
-                Positions = [0f, 0.5f, 1f],
-            },
-        };
-        using var clip = RoundedPath(inner);
-        var state = graphics.Save();
-        graphics.SetClip(clip);
-        graphics.FillRectangle(brush, bandBounds);
-        graphics.Restore(state);
+        canvas.FillGradient(
+            inner,
+            S(5),
+            left,
+            left + band,
+            [new GradientStop(0f, clear), new GradientStop(0.5f, peak), new GradientStop(1f, clear)]
+        );
     }
 
     static double CubicBezier(double x, double x1, double y1, double x2, double y2)
@@ -891,28 +937,26 @@ internal sealed class TabStrip : Form, IAnimated
             (int)Math.Round(toward.B + (color.B - toward.B) * amount)
         );
 
-    void DrawGlyph(Graphics graphics, Rectangle bounds, Color color, bool cross)
+    void DrawGlyph(Rectangle bounds, Color color, bool cross)
     {
-        using var pen = new Pen(color, Math.Max(1f, scale));
+        var width = Math.Max(1f, scale);
         var inset = bounds.Width * (cross ? 0.26f : 0.2f);
         var left = bounds.Left + inset;
         var top = bounds.Top + inset;
         var right = bounds.Right - inset;
         var bottom = bounds.Bottom - inset;
-        graphics.SmoothingMode = SmoothingMode.AntiAlias;
         if (cross)
         {
-            graphics.DrawLine(pen, left, top, right, bottom);
-            graphics.DrawLine(pen, left, bottom, right, top);
+            canvas.DrawLine(new PointF(left, top), new PointF(right, bottom), color, width);
+            canvas.DrawLine(new PointF(left, bottom), new PointF(right, top), color, width);
         }
         else
         {
             var centerX = (left + right) / 2;
             var centerY = (top + bottom) / 2;
-            graphics.DrawLine(pen, left, centerY, right, centerY);
-            graphics.DrawLine(pen, centerX, top, centerX, bottom);
+            canvas.DrawLine(new PointF(left, centerY), new PointF(right, centerY), color, width);
+            canvas.DrawLine(new PointF(centerX, top), new PointF(centerX, bottom), color, width);
         }
-        graphics.SmoothingMode = SmoothingMode.Default;
     }
 
     int S(int value) => (int)Math.Round(value * scale);

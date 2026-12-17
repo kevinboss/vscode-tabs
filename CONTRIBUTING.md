@@ -3,9 +3,10 @@
 ## Prerequisites
 
 Install the [.NET 10 SDK](https://dotnet.microsoft.com/download)
-(`net10.0-windows`) and [Node.js](https://nodejs.org/) with npm.
-`VsCodeTabs.csproj` sets `EnableWindowsTargeting`, so the Windows helper binary
-can also cross-build on Linux.
+and [Node.js](https://nodejs.org/) with npm.
+The helper is published with Native AOT, which needs Windows and the
+[Visual Studio](https://visualstudio.microsoft.com/downloads/) "Desktop development with C++" workload.
+`dotnet build` also works on Linux, because `VsCodeTabs.csproj` sets `EnableWindowsTargeting`, but packaging the extension does not.
 
 ## Building and testing
 
@@ -20,8 +21,8 @@ npm run vscode:prepublish
 ```
 
 `vscode:prepublish` compiles the extension's TypeScript from `src/` into `out/`
-with `tsc`, then runs `dotnet publish ../src/VsCodeTabs` for `win-x64` to build a
-self-contained, compressed single-file executable whose assembly version comes
+with `tsc`, then runs `dotnet publish ../src/VsCodeTabs`, which compiles the helper
+with Native AOT into one native `win-x64` executable whose file version comes
 from `extension/package.json`.
 
 Package the `win32-x64` `.vsix` (which runs `vscode:prepublish` first):
@@ -107,10 +108,11 @@ helper restores all stashed windows and exits.
   `src/extension.ts` wires together `pipe/`, `window/`, `theme/`, `settings/` and `helper.ts`.
   `pipe/` holds the protocol and connections to the helper, and `helper.ts` starts the helper.
   Only the modules that call VS Code import `vscode`.
-- `src/VsCodeTabs/`: the Windows helper (.NET 10, WinForms) that groups VS Code windows into tabs and draws the tab strip.
+- `src/VsCodeTabs/`: the Windows helper (.NET 10, Native AOT) that groups VS Code windows into tabs and draws the tab strip.
   [docs/design.md](docs/design.md) explains its design decisions.
 - `tests/VsCodeTabs.Tests/`: the helper's unit tests, with captured title bars as fixtures.
 - `docs/`: [usage](docs/usage.md) and [design decisions](docs/design.md).
+- `tools/demos/`: records the demos in the README on a Windows runner ([tools/demos/README.md](tools/demos/README.md)).
 - `extension/scripts/publish-version.mts`: the version guard both release lanes run (see [Releases](#releases)).
 - `.github/workflows/`: `ci.yml` runs the checks on pull requests, and `release.yml` is the Release workflow (see [Releases](#releases)).
 
@@ -133,7 +135,7 @@ after `0.2.0`).
 To publish a stable release, bump `extension/package.json` to an even minor, add
 a matching `## [X.Y.Z]` entry in `extension/CHANGELOG.md`, commit, and push a
 `vX.Y.Z` tag. The `release` job runs `extension/scripts/publish-version.mts stable <tag>`,
-checks the changelog entry, cross-builds `vscode-tabs.exe` on `ubuntu-latest`,
+checks the changelog entry, builds `vscode-tabs.exe` on `windows-latest`,
 packages the `win32-x64` `.vsix`, attaches it to a GitHub Release, and publishes
 it to the Marketplace.
 

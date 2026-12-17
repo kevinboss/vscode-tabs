@@ -4,12 +4,26 @@
 
 VS Code's extension API does not expose Win32 window handles, title bar
 rendering, or taskbar state, and each window runs its own extension host. A
-single WinForms process (`vscode-tabs.exe`, guarded by the `Local\vscode-tabs`
+single native process (`vscode-tabs.exe`, guarded by the `Local\vscode-tabs`
 mutex) watches all top-level `Chrome_WidgetWin_1` windows owned by `Code.exe`
 through `SetWinEventHook`, attaches a borderless layered child `TabStrip` to the
 active window with `SetParent`, and exits after 10 seconds with no tracked
 windows.
 A group only holds windows of one `Code.exe`, so a user install, a system install and a portable copy each get their own groups.
+
+## Native AOT instead of WinForms
+
+The helper does without WinForms and GDI+ and is published with Native AOT instead.
+WinForms and GDI+ cannot be trimmed, and a self-contained WinForms executable carried them and the .NET runtime, which made the package about 47 MB.
+The helper ships inside the `.vsix`, so every extension update downloads it again.
+
+Its windows are plain Win32 windows with their own window procedure, and they draw with Direct2D and DirectWrite.
+The bindings for Win32, Direct2D, DirectWrite and WIC come from CsWin32, which generates them at build time with no runtime marshalling.
+Vortice was the obvious Direct2D wrapper, but its SharpGen runtime raises trim warnings under Native AOT.
+
+The windows keep the behaviour WinForms gave them, because the rest of the helper relies on it.
+A strip whose VS Code window closes loses its handle and gets a new one the next time it is used.
+Every window procedure and Win32 callback catches exceptions and ends in the same exit that restores the parked windows.
 
 ## No tabs until the settings are in place
 

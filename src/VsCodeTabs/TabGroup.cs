@@ -1,4 +1,9 @@
 using System.Diagnostics;
+using Windows.Win32;
+using Windows.Win32.Foundation;
+using Windows.Win32.UI.Accessibility;
+using Windows.Win32.UI.Input.KeyboardAndMouse;
+using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace VsCodeTabs;
 
@@ -22,36 +27,33 @@ internal sealed class TabGroup : IDisposable
     readonly TabManager manager;
     TabStrip strip;
     TabStrip spare;
-    readonly List<IntPtr> tabs = [];
-    readonly HashSet<IntPtr> stashed = [];
-    readonly Dictionary<IntPtr, int> closing = [];
-    readonly Dictionary<IntPtr, string> identities = [];
-    readonly Dictionary<IntPtr, Joining> joining = [];
-    readonly HashSet<IntPtr> promptClosing = [];
-    readonly System.Windows.Forms.Timer measureTimer = new() { Interval = 300 };
-    readonly System.Windows.Forms.Timer coverTimer = new() { Interval = 100 };
-    readonly System.Windows.Forms.Timer closeTimer = new()
-    {
-        Interval = ClosingTimeoutMilliseconds,
-    };
-    readonly System.Windows.Forms.Timer zoomTimer = new() { Interval = ZoomCheckMilliseconds };
+    readonly List<HWND> tabs = [];
+    readonly HashSet<HWND> stashed = [];
+    readonly Dictionary<HWND, int> closing = [];
+    readonly Dictionary<HWND, string> identities = [];
+    readonly Dictionary<HWND, Joining> joining = [];
+    readonly HashSet<HWND> promptClosing = [];
+    readonly UiTimer measureTimer = new() { Interval = 300 };
+    readonly UiTimer coverTimer = new() { Interval = 100 };
+    readonly UiTimer closeTimer = new() { Interval = ClosingTimeoutMilliseconds };
+    readonly UiTimer zoomTimer = new() { Interval = ZoomCheckMilliseconds };
 
     Cover? cover;
     readonly List<long> pending = [];
-    readonly Dictionary<IntPtr, long> loading = [];
+    readonly Dictionary<HWND, long> loading = [];
     bool probing;
-    IntPtr coveredFrom;
+    HWND coveredFrom;
     long coverUntil;
-    IntPtr active;
+    HWND active;
     Rectangle frame;
-    IntPtr settling;
+    HWND settling;
     long settlingUntil;
     int failedMeasurements;
     int geometryChanges;
     int focusWatch;
     bool zoomChecking;
     long lastTitleRead;
-    (IntPtr Window, int Caption) observedCaption;
+    (HWND Window, int Caption) observedCaption;
 
     public TabGroup(TabManager manager)
     {
@@ -69,18 +71,18 @@ internal sealed class TabGroup : IDisposable
         zoomTimer.Start();
     }
 
-    public IReadOnlyList<IntPtr> Tabs => tabs;
+    public IReadOnlyList<HWND> Tabs => tabs;
 
-    public IntPtr Active => active;
+    public HWND Active => active;
 
     public TabStrip Strip => strip;
 
-    public bool Contains(IntPtr hwnd) => tabs.Contains(hwnd) || closing.ContainsKey(hwnd);
+    public bool Contains(HWND hwnd) => tabs.Contains(hwnd) || closing.ContainsKey(hwnd);
 
-    public bool Accepts(IntPtr hwnd)
+    public bool Accepts(HWND hwnd)
     {
-        var member = tabs.FirstOrDefault(Native.IsWindow);
-        return member == IntPtr.Zero
+        var member = tabs.FirstOrDefault(hwnd => PInvoke.IsWindow(hwnd));
+        return member == default
             || string.Equals(
                 Win.ProcessPath(member),
                 Win.ProcessPath(hwnd),
@@ -88,7 +90,7 @@ internal sealed class TabGroup : IDisposable
             );
     }
 
-    public void Load(IEnumerable<IntPtr> windows)
+    public void Load(IEnumerable<HWND> windows)
     {
         foreach (var hwnd in windows)
         {
@@ -100,10 +102,10 @@ internal sealed class TabGroup : IDisposable
         SortTabs();
     }
 
-    public void Switch(IntPtr hwnd)
+    public void Switch(HWND hwnd)
     {
         if (hwnd == active)
-            Native.SetForegroundWindow(hwnd);
+            PInvoke.SetForegroundWindow(hwnd);
         else
             Activate(hwnd, focus: true);
     }
@@ -118,14 +120,14 @@ internal sealed class TabGroup : IDisposable
             Switch(tabs[target]);
     }
 
-    public void Close(IntPtr hwnd)
+    public void Close(HWND hwnd)
     {
         if (tabs.Count > 1 && tabs.Contains(hwnd) && manager.WillPrompt(hwnd))
         {
             promptClosing.Add(hwnd);
             if (hwnd != active)
                 Activate(hwnd, focus: true);
-            Native.PostMessage(hwnd, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            PInvoke.PostMessage(hwnd, PInvoke.WM_CLOSE, default, default);
             return;
         }
         var index = tabs.IndexOf(hwnd);
@@ -136,7 +138,7 @@ internal sealed class TabGroup : IDisposable
             tabs.RemoveAt(index);
             closing[hwnd] = index;
             manager.Transitions.Hold(hwnd, CloseQuietMilliseconds);
-            var timeout = new System.Windows.Forms.Timer { Interval = ClosingTimeoutMilliseconds };
+            var timeout = new UiTimer { Interval = ClosingTimeoutMilliseconds };
             timeout.Tick += (_, _) =>
             {
                 timeout.Dispose();
@@ -146,14 +148,14 @@ internal sealed class TabGroup : IDisposable
             PlaceStrip();
             strip.Invalidate();
         }
-        Native.PostMessage(hwnd, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        PInvoke.PostMessage(hwnd, PInvoke.WM_CLOSE, default, default);
     }
 
-    IntPtr Neighbour(int index) => tabs[index + 1 < tabs.Count ? index + 1 : index - 1];
+    HWND Neighbour(int index) => tabs[index + 1 < tabs.Count ? index + 1 : index - 1];
 
-    void Reinstate(IntPtr hwnd)
+    void Reinstate(HWND hwnd)
     {
-        if (!closing.Remove(hwnd, out var index) || !Native.IsWindow(hwnd))
+        if (!closing.Remove(hwnd, out var index) || !PInvoke.IsWindow(hwnd))
             return;
         tabs.Insert(Math.Min(index, tabs.Count), hwnd);
         PlaceStrip();
@@ -169,22 +171,22 @@ internal sealed class TabGroup : IDisposable
         strip.Invalidate();
     }
 
-    public void MoveTo(IntPtr hwnd, int index)
+    public void MoveTo(HWND hwnd, int index)
     {
         var from = tabs.IndexOf(hwnd);
         if (from >= 0 && index >= 0 && index < tabs.Count && from != index)
             Move(from, index);
     }
 
-    public void BeginDrag(IntPtr hwnd, Point grab) => manager.BeginDrag(this, hwnd, grab);
+    public void BeginDrag(HWND hwnd, Point grab) => manager.BeginDrag(this, hwnd, grab);
 
     public async void NewTab()
     {
         manager.MarkFocused(this);
         CoverActive();
-        var executable = active != IntPtr.Zero ? Win.ProcessPath(active) : null;
-        var folder = active != IntPtr.Zero ? TitleParser.Folder(Win.Title(active)) : null;
-        Native.AllowSetForegroundWindow(Native.ASFW_ANY);
+        var executable = active != default ? Win.ProcessPath(active) : null;
+        var folder = active != default ? TitleParser.Folder(Win.Title(active)) : null;
+        PInvoke.AllowSetForegroundWindow(PInvoke.ASFW_ANY);
         if (await CommandPipe.RequestNewWindow(folder ?? "", executable))
             return;
         var start = new ProcessStartInfo(executable ?? "code", "--new-window")
@@ -200,7 +202,7 @@ internal sealed class TabGroup : IDisposable
     void CoverActive()
     {
         DropCover();
-        if (active == IntPtr.Zero || !Native.IsWindowVisible(active) || Native.IsIconic(active))
+        if (active == default || !PInvoke.IsWindowVisible(active) || PInvoke.IsIconic(active))
             return;
         pending.Add(Environment.TickCount64);
         strip.Refresh();
@@ -210,7 +212,7 @@ internal sealed class TabGroup : IDisposable
         coverTimer.Start();
     }
 
-    void StartLoading(IntPtr hwnd)
+    void StartLoading(HWND hwnd)
     {
         if (pending.Count > 0)
         {
@@ -234,7 +236,7 @@ internal sealed class TabGroup : IDisposable
             strip.Invalidate();
         foreach (var (hwnd, since) in loading.ToList())
         {
-            if (!Native.IsWindow(hwnd) || now >= since + CoverTimeoutMilliseconds)
+            if (!PInvoke.IsWindow(hwnd) || now >= since + CoverTimeoutMilliseconds)
                 EndLoading(hwnd);
         }
         ProbeActive();
@@ -245,7 +247,7 @@ internal sealed class TabGroup : IDisposable
     {
         var target = active;
         var waiting = (cover is not null && target != coveredFrom) || loading.ContainsKey(target);
-        if (probing || !waiting || !Native.IsWindowVisible(target))
+        if (probing || !waiting || !PInvoke.IsWindowVisible(target))
             return;
         probing = true;
         var area = TitleBarArea(target);
@@ -263,7 +265,7 @@ internal sealed class TabGroup : IDisposable
             );
     }
 
-    void OnTitleBarDrawn(IntPtr hwnd)
+    void OnTitleBarDrawn(HWND hwnd)
     {
         if (cover is not null && hwnd == active && hwnd != coveredFrom)
         {
@@ -276,7 +278,7 @@ internal sealed class TabGroup : IDisposable
         StopCoverTimerWhenIdle();
     }
 
-    void MoveCover(IntPtr hwnd)
+    void MoveCover(HWND hwnd)
     {
         var next = Cover.Over(TitleBarArea(hwnd), strip.ScreenBounds);
         cover?.Dispose();
@@ -285,7 +287,7 @@ internal sealed class TabGroup : IDisposable
         coverUntil = Environment.TickCount64 + CoverTimeoutMilliseconds;
     }
 
-    void EndLoading(IntPtr hwnd)
+    void EndLoading(HWND hwnd)
     {
         if (loading.Remove(hwnd) && !strip.IsDisposed)
             strip.Invalidate();
@@ -308,24 +310,24 @@ internal sealed class TabGroup : IDisposable
 
     public int PendingCount => pending.Count;
 
-    public static IntPtr Placeholder(int index) => new(-1 - index);
+    public static HWND Placeholder(int index) => (HWND)(nint)(-1 - index);
 
-    public static bool IsPlaceholder(IntPtr hwnd) => hwnd.ToInt64() < 0;
+    public static bool IsPlaceholder(HWND hwnd) => (nint)hwnd < 0;
 
-    static int PendingIndex(IntPtr hwnd) => (int)(-1 - hwnd.ToInt64());
+    static int PendingIndex(HWND hwnd) => (int)(-1 - (nint)hwnd);
 
-    public IReadOnlyCollection<IntPtr> LoadingTabs => loading.Keys;
+    public IReadOnlyCollection<HWND> LoadingTabs => loading.Keys;
 
-    public bool IsLoading(IntPtr hwnd) =>
+    public bool IsLoading(HWND hwnd) =>
         IsPlaceholder(hwnd) ? PendingIndex(hwnd) < pending.Count : loading.ContainsKey(hwnd);
 
-    public long LoadingSince(IntPtr hwnd) =>
+    public long LoadingSince(HWND hwnd) =>
         IsPlaceholder(hwnd)
             ? pending.ElementAtOrDefault(PendingIndex(hwnd))
             : loading.GetValueOrDefault(hwnd);
 
-    static Rectangle TitleBarArea(IntPtr hwnd) =>
-        Native.IsZoomed(hwnd) ? Win.WorkArea(hwnd) : Win.VisibleBounds(hwnd);
+    static Rectangle TitleBarArea(HWND hwnd) =>
+        PInvoke.IsZoomed(hwnd) ? Win.WorkArea(hwnd) : Win.VisibleBounds(hwnd);
 
     static bool IsVsCodeInternal(string name) =>
         name.Equals("ELECTRON_RUN_AS_NODE", StringComparison.OrdinalIgnoreCase)
@@ -333,27 +335,27 @@ internal sealed class TabGroup : IDisposable
 
     public void RestoreAll()
     {
-        foreach (var hwnd in stashed.Where(Native.IsWindow).ToList())
+        foreach (var hwnd in stashed.Where(hwnd => PInvoke.IsWindow(hwnd)).ToList())
         {
             Unstash(hwnd);
-            if (Native.IsZoomed(hwnd))
+            if (PInvoke.IsZoomed(hwnd))
             {
-                var bounds = Win.MaximizedBounds(active != IntPtr.Zero ? active : hwnd);
-                Native.SetWindowPos(
+                var bounds = Win.MaximizedBounds(active != default ? active : hwnd);
+                PInvoke.SetWindowPos(
                     hwnd,
                     active,
                     bounds.X,
                     bounds.Y,
                     bounds.Width,
                     bounds.Height,
-                    Native.SWP_NOACTIVATE
+                    SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
                 );
                 Win.RepairMaximizedFrame(hwnd);
             }
             else if (!frame.IsEmpty)
-                Win.SetVisibleBounds(hwnd, frame, active, Native.SWP_NOACTIVATE);
+                Win.SetVisibleBounds(hwnd, frame, active, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
             else
-                Native.ShowWindow(hwnd, Native.SW_SHOWMAXIMIZED);
+                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED);
         }
     }
 
@@ -375,7 +377,7 @@ internal sealed class TabGroup : IDisposable
         spare.Dispose();
     }
 
-    public void OnForeground(IntPtr hwnd)
+    public void OnForeground(HWND hwnd)
     {
         promptClosing.RemoveWhere(tab => tab != hwnd);
         if (closeTimer.Enabled && stashed.Contains(hwnd))
@@ -387,30 +389,32 @@ internal sealed class TabGroup : IDisposable
             Activate(hwnd, focus: false);
     }
 
-    public void OnOwnedForeground(IntPtr owner, IntPtr dialog)
+    public void OnOwnedForeground(HWND owner, HWND dialog)
     {
         closeTimer.Stop();
         Reinstate(owner);
         Activate(owner, focus: false);
         if (Win.ClassName(dialog) != "#32770")
             return;
-        var area = Native.IsZoomed(owner) ? Win.WorkArea(owner) : Win.VisibleBounds(owner);
-        Native.GetWindowRect(dialog, out var rect);
-        var bounds = rect.ToRectangle();
+        var area = PInvoke.IsZoomed(owner) ? Win.WorkArea(owner) : Win.VisibleBounds(owner);
+        PInvoke.GetWindowRect(dialog, out var rect);
+        Rectangle bounds = rect;
         if (area.Contains(bounds))
             return;
-        Native.SetWindowPos(
+        PInvoke.SetWindowPos(
             dialog,
-            IntPtr.Zero,
+            default,
             area.Left + (area.Width - bounds.Width) / 2,
             area.Top + (area.Height - bounds.Height) / 2,
             0,
             0,
-            Native.SWP_NOSIZE | Native.SWP_NOZORDER | Native.SWP_NOACTIVATE
+            SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOZORDER
+                | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
         );
     }
 
-    public void OnHidden(IntPtr hwnd)
+    public void OnHidden(HWND hwnd)
     {
         if (promptClosing.Remove(hwnd))
         {
@@ -424,29 +428,29 @@ internal sealed class TabGroup : IDisposable
         closeTimer.Start();
         var others = tabs.Where(tab => tab != hwnd).ToList();
         foreach (var tab in others)
-            Native.PostMessage(tab, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            PInvoke.PostMessage(tab, PInvoke.WM_CLOSE, default, default);
         var prompting = others.FirstOrDefault(manager.WillPrompt);
-        if (prompting != IntPtr.Zero)
+        if (prompting != default)
             Activate(prompting, focus: true);
     }
 
     void FinishGroupClose()
     {
         closeTimer.Stop();
-        if (active != IntPtr.Zero && Native.IsWindowVisible(active))
+        if (active != default && PInvoke.IsWindowVisible(active))
             return;
-        var next = tabs.FirstOrDefault(tab => tab != active && Native.IsWindow(tab));
-        if (next != IntPtr.Zero)
+        var next = tabs.FirstOrDefault(tab => tab != active && PInvoke.IsWindow(tab));
+        if (next != default)
             Activate(next, focus: true);
     }
 
-    public void OnMoveSizeStart() => settling = IntPtr.Zero;
+    public void OnMoveSizeStart() => settling = default;
 
-    public void OnLocationChange(IntPtr hwnd)
+    public void OnLocationChange(HWND hwnd)
     {
         if (hwnd != active || stashed.Contains(hwnd))
             return;
-        if (Native.IsWindowVisible(hwnd) && !Native.IsIconic(hwnd) && !Native.IsZoomed(hwnd))
+        if (PInvoke.IsWindowVisible(hwnd) && !PInvoke.IsIconic(hwnd) && !PInvoke.IsZoomed(hwnd))
         {
             var bounds = Win.VisibleBounds(hwnd);
             if (hwnd == settling && Environment.TickCount64 < settlingUntil && !frame.IsEmpty)
@@ -455,8 +459,8 @@ internal sealed class TabGroup : IDisposable
                     Win.SetVisibleBounds(
                         hwnd,
                         frame,
-                        IntPtr.Zero,
-                        Native.SWP_NOZORDER | Native.SWP_NOACTIVATE
+                        default,
+                        SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
                     );
             }
             else
@@ -467,13 +471,13 @@ internal sealed class TabGroup : IDisposable
         PlaceStrip();
     }
 
-    public void OnMinimize(IntPtr hwnd)
+    public void OnMinimize(HWND hwnd)
     {
         if (hwnd == active)
             PlaceStrip();
     }
 
-    public void OnNameChange(IntPtr hwnd)
+    public void OnNameChange(HWND hwnd)
     {
         if (joining.TryGetValue(hwnd, out var join) && IsAuxiliary(hwnd, join))
         {
@@ -490,7 +494,7 @@ internal sealed class TabGroup : IDisposable
         strip.Invalidate();
     }
 
-    bool IsAuxiliary(IntPtr hwnd, Joining join)
+    bool IsAuxiliary(HWND hwnd, Joining join)
     {
         var title = Win.Title(hwnd);
         var current = Environment.TickCount64 < join.Until;
@@ -502,52 +506,52 @@ internal sealed class TabGroup : IDisposable
             && manager.ShowsFolder(hwnd, folder);
     }
 
-    void ReleaseAuxiliary(IntPtr hwnd, Joining join)
+    void ReleaseAuxiliary(HWND hwnd, Joining join)
     {
         manager.MarkAuxiliary(hwnd);
         tabs.Remove(hwnd);
         identities.Remove(hwnd);
         EndLoading(hwnd);
         if (settling == hwnd)
-            settling = IntPtr.Zero;
+            settling = default;
         if (hwnd == active)
         {
             var back = tabs.Contains(join.Previous) ? join.Previous : tabs.FirstOrDefault();
-            if (back != IntPtr.Zero)
+            if (back != default)
                 Activate(back, focus: false);
             else
-                active = IntPtr.Zero;
+                active = default;
         }
         Unstash(hwnd);
-        if (!join.Zoomed && Native.IsZoomed(hwnd))
-            Native.ShowWindow(hwnd, Native.SW_RESTORE);
+        if (!join.Zoomed && PInvoke.IsZoomed(hwnd))
+            PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_RESTORE);
         Win.SetVisibleBounds(
             hwnd,
             join.Bounds,
-            Native.HWND_TOP,
-            Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+            HWND.HWND_TOP,
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
         );
         SaveOrder();
         PlaceStrip();
         strip.Invalidate();
     }
 
-    public void Activate(IntPtr hwnd, bool focus)
+    public void Activate(HWND hwnd, bool focus)
     {
         manager.Transitions.Hold(hwnd, QuietMilliseconds);
         var previous = active;
         var anchor = hwnd;
-        var maximized = Native.IsZoomed(hwnd) || (frame.IsEmpty && stashed.Contains(hwnd));
+        var maximized = PInvoke.IsZoomed(hwnd) || (frame.IsEmpty && stashed.Contains(hwnd));
         if (
-            previous != IntPtr.Zero
+            previous != default
             && previous != hwnd
-            && Native.IsWindowVisible(previous)
-            && !Native.IsIconic(previous)
+            && PInvoke.IsWindowVisible(previous)
+            && !PInvoke.IsIconic(previous)
             && !stashed.Contains(previous)
         )
         {
             anchor = previous;
-            maximized = Native.IsZoomed(previous);
+            maximized = PInvoke.IsZoomed(previous);
             if (!maximized)
                 frame = Win.VisibleBounds(previous);
         }
@@ -559,7 +563,7 @@ internal sealed class TabGroup : IDisposable
                 previous,
                 Win.Title(hwnd),
                 Win.VisibleBounds(hwnd),
-                Native.IsZoomed(hwnd),
+                PInvoke.IsZoomed(hwnd),
                 Environment.TickCount64 + JoinCheckMilliseconds
             );
             tabs.Add(hwnd);
@@ -575,54 +579,54 @@ internal sealed class TabGroup : IDisposable
 
         if (maximized)
         {
-            if (!Native.IsZoomed(hwnd))
+            if (!PInvoke.IsZoomed(hwnd))
             {
-                if (!frame.IsEmpty && !Native.IsIconic(hwnd))
+                if (!frame.IsEmpty && !PInvoke.IsIconic(hwnd))
                     Win.SetVisibleBounds(
                         hwnd,
                         frame,
-                        IntPtr.Zero,
-                        Native.SWP_NOZORDER | Native.SWP_NOACTIVATE
+                        default,
+                        SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
                     );
-                Native.ShowWindow(hwnd, Native.SW_SHOWMAXIMIZED);
+                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED);
             }
             else
             {
                 var bounds = Win.MaximizedBounds(anchor);
-                Native.SetWindowPos(
+                PInvoke.SetWindowPos(
                     hwnd,
-                    Native.HWND_TOP,
+                    HWND.HWND_TOP,
                     bounds.X,
                     bounds.Y,
                     bounds.Width,
                     bounds.Height,
-                    Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+                    SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
                 );
             }
             Win.RepairMaximizedFrame(hwnd);
         }
         else
         {
-            if (Native.IsIconic(hwnd) || Native.IsZoomed(hwnd))
-                Native.ShowWindow(hwnd, Native.SW_SHOWNOACTIVATE);
+            if (PInvoke.IsIconic(hwnd) || PInvoke.IsZoomed(hwnd))
+                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
             var current = Win.VisibleBounds(hwnd);
             if (frame.IsEmpty)
                 frame = current;
             Win.SetVisibleBounds(
                 hwnd,
                 frame,
-                Native.HWND_TOP,
-                Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+                HWND.HWND_TOP,
+                SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
             );
         }
 
         if (focus)
-            Native.SetForegroundWindow(hwnd);
+            PInvoke.SetForegroundWindow(hwnd);
 
         foreach (var tab in tabs.Where(tab => tab != hwnd && !stashed.Contains(tab)).ToList())
             Stash(tab);
-        if (stashed.Contains(Native.GetForegroundWindow()))
-            Native.SetForegroundWindow(hwnd);
+        if (stashed.Contains(PInvoke.GetForegroundWindow()))
+            PInvoke.SetForegroundWindow(hwnd);
 
         if (swapped)
             spare.HideStrip();
@@ -634,8 +638,8 @@ internal sealed class TabGroup : IDisposable
     public void ShowFocus()
     {
         Interlocked.Increment(ref focusWatch);
-        var focused = Native.GetForegroundWindow() == active;
-        if (active != IntPtr.Zero && manager.Colors(active, focused) is { } colors)
+        var focused = PInvoke.GetForegroundWindow() == active;
+        if (active != default && manager.Colors(active, focused) is { } colors)
             strip.ApplyTheme(colors, manager.Hints(active), focused);
     }
 
@@ -643,8 +647,8 @@ internal sealed class TabGroup : IDisposable
     {
         var window = active;
         var previous = strip.Colors.Background;
-        var focused = Native.GetForegroundWindow() == window;
-        if (window == IntPtr.Zero || manager.Colors(window, focused) is not { } colors)
+        var focused = PInvoke.GetForegroundWindow() == window;
+        if (window == default || manager.Colors(window, focused) is not { } colors)
             return;
         var expected = colors.Background;
         if (expected.ToArgb() == previous.ToArgb())
@@ -683,9 +687,12 @@ internal sealed class TabGroup : IDisposable
         });
     }
 
-    static bool Repainted(IntPtr window, Point sample, Color previous, Color expected)
+    static bool Repainted(HWND window, Point sample, Color previous, Color expected)
     {
-        if (Native.GetAncestor(Native.WindowFromPoint(sample), Native.GA_ROOT) != window)
+        if (
+            PInvoke.GetAncestor(PInvoke.WindowFromPoint(sample), GET_ANCESTOR_FLAGS.GA_ROOT)
+            != window
+        )
             return true;
         var pixel = Win.ScreenPixel(sample);
         return Distance(pixel, expected) < Distance(pixel, previous);
@@ -694,22 +701,22 @@ internal sealed class TabGroup : IDisposable
     static int Distance(Color a, Color b) =>
         Math.Abs(a.R - b.R) + Math.Abs(a.G - b.G) + Math.Abs(a.B - b.B);
 
-    bool SwapStrips(IntPtr previous, IntPtr hwnd)
+    bool SwapStrips(HWND previous, HWND hwnd)
     {
         if (spare.IsDisposed)
             spare = new TabStrip(this);
         if (
-            previous == IntPtr.Zero
+            previous == default
             || previous == hwnd
             || strip.AttachedTo != previous
-            || !Native.IsWindowVisible(strip.Handle)
+            || !PInvoke.IsWindowVisible(strip.Handle)
         )
         {
             strip.Attach(hwnd);
             strip.Refresh();
             return false;
         }
-        var zoomed = Native.IsZoomed(previous);
+        var zoomed = PInvoke.IsZoomed(previous);
         var scale = Win.Scale(previous);
         var target = Bar(hwnd, zoomed, scale);
         spare.Mirror(
@@ -723,24 +730,24 @@ internal sealed class TabGroup : IDisposable
         return true;
     }
 
-    void Stash(IntPtr hwnd)
+    void Stash(HWND hwnd)
     {
         stashed.Add(hwnd);
         Win.SetToolWindow(hwnd, true);
         Taskbar.Remove(hwnd);
         var parking = ParkingSpot(hwnd);
-        Native.SetWindowPos(
+        PInvoke.SetWindowPos(
             hwnd,
-            Native.HWND_BOTTOM,
+            HWND.HWND_BOTTOM,
             parking.X,
             parking.Y,
             0,
             0,
-            Native.SWP_NOSIZE | Native.SWP_NOACTIVATE
+            SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
         );
     }
 
-    void Unstash(IntPtr hwnd)
+    void Unstash(HWND hwnd)
     {
         if (!stashed.Remove(hwnd) && !Win.IsStashed(hwnd))
             return;
@@ -748,18 +755,20 @@ internal sealed class TabGroup : IDisposable
         Taskbar.Add(hwnd);
     }
 
-    Point ParkingSpot(IntPtr hwnd)
+    Point ParkingSpot(HWND hwnd)
     {
-        var anchor = active != IntPtr.Zero ? active : hwnd;
+        var anchor = active != default ? active : hwnd;
         var monitor = Win.MonitorBounds(anchor);
         var width = Win.OuterBounds(hwnd).Width;
         return new Point(
             monitor.Left + (monitor.Width - width) / 2,
-            SystemInformation.VirtualScreen.Bottom + ParkingGap
+            PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_YVIRTUALSCREEN)
+                + PInvoke.GetSystemMetrics(SYSTEM_METRICS_INDEX.SM_CYVIRTUALSCREEN)
+                + ParkingGap
         );
     }
 
-    public void Remove(IntPtr hwnd)
+    public void Remove(HWND hwnd)
     {
         if (!Contains(hwnd))
             return;
@@ -776,9 +785,9 @@ internal sealed class TabGroup : IDisposable
         Drop(hwnd, closed: true);
     }
 
-    public void Release(IntPtr hwnd) => Drop(hwnd, closed: false);
+    public void Release(HWND hwnd) => Drop(hwnd, closed: false);
 
-    void Drop(IntPtr hwnd, bool closed)
+    void Drop(HWND hwnd, bool closed)
     {
         var index = tabs.IndexOf(hwnd);
         if (index < 0)
@@ -792,7 +801,7 @@ internal sealed class TabGroup : IDisposable
         if (hwnd == active)
         {
             if (closed || tabs.Count == 0)
-                active = IntPtr.Zero;
+                active = default;
             if (tabs.Count > 0 && !closeTimer.Enabled)
                 Activate(tabs[Math.Min(index, tabs.Count - 1)], focus: closed);
         }
@@ -801,7 +810,7 @@ internal sealed class TabGroup : IDisposable
         strip.Invalidate();
     }
 
-    public void Float(IntPtr hwnd, Rectangle bounds)
+    public void Float(HWND hwnd, Rectangle bounds)
     {
         if (!tabs.Contains(hwnd))
         {
@@ -809,26 +818,26 @@ internal sealed class TabGroup : IDisposable
             identities[hwnd] = TitleParser.Identity(Win.Title(hwnd));
         }
         active = hwnd;
-        settling = IntPtr.Zero;
+        settling = default;
         manager.Transitions.Hold(hwnd, QuietMilliseconds);
         Unstash(hwnd);
         strip.Attach(hwnd);
-        if (Native.IsIconic(hwnd) || Native.IsZoomed(hwnd))
-            Native.ShowWindow(hwnd, Native.SW_SHOWNOACTIVATE);
+        if (PInvoke.IsIconic(hwnd) || PInvoke.IsZoomed(hwnd))
+            PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
         frame = bounds;
         Win.SetVisibleBounds(
             hwnd,
             frame,
-            Native.HWND_TOP,
-            Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW
+            HWND.HWND_TOP,
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
         );
-        Native.SetForegroundWindow(hwnd);
+        PInvoke.SetForegroundWindow(hwnd);
         ShowFocus();
         PlaceStrip();
         strip.Invalidate();
     }
 
-    public void Insert(IntPtr hwnd, int index)
+    public void Insert(HWND hwnd, int index)
     {
         tabs.Insert(Math.Clamp(index, 0, tabs.Count), hwnd);
         identities[hwnd] = TitleParser.Identity(Win.Title(hwnd));
@@ -840,16 +849,17 @@ internal sealed class TabGroup : IDisposable
     {
         var bounds = strip.ScreenBounds;
         if (
-            active == IntPtr.Zero
+            active == default
             || bounds.IsEmpty
             || !Rectangle.Inflate(bounds, 0, Dip(8, Win.Scale(active))).Contains(cursor)
         )
             return false;
         var onStrip = new Point(cursor.X, Math.Clamp(cursor.Y, bounds.Top, bounds.Bottom - 1));
-        return Native.GetAncestor(Native.WindowFromPoint(onStrip), Native.GA_ROOT) == active;
+        return PInvoke.GetAncestor(PInvoke.WindowFromPoint(onStrip), GET_ANCESTOR_FLAGS.GA_ROOT)
+            == active;
     }
 
-    public Size RestoredSize(IntPtr hwnd)
+    public Size RestoredSize(HWND hwnd)
     {
         var work = Win.WorkArea(hwnd);
         var size = frame.IsEmpty ? new Size(work.Width * 2 / 3, work.Height * 2 / 3) : frame.Size;
@@ -858,15 +868,15 @@ internal sealed class TabGroup : IDisposable
 
     void PlaceStrip()
     {
-        if (active == IntPtr.Zero || !Native.IsWindowVisible(active))
+        if (active == default || !PInvoke.IsWindowVisible(active))
         {
             strip.HideStrip();
             return;
         }
-        if (Native.IsIconic(active))
+        if (PInvoke.IsIconic(active))
             return;
 
-        var zoomed = Native.IsZoomed(active);
+        var zoomed = PInvoke.IsZoomed(active);
         var window = zoomed ? Win.WorkArea(active) : Win.VisibleBounds(active);
         if (!zoomed && window == Win.MonitorBounds(active))
         {
@@ -889,10 +899,10 @@ internal sealed class TabGroup : IDisposable
         ScheduleMeasure();
     }
 
-    float StripScale(IntPtr hwnd, TitleBar bar, float scale) =>
+    float StripScale(HWND hwnd, TitleBar bar, float scale) =>
         Math.Max(scale, (float)bar.Height / manager.Hints(hwnd).TitleBarHeight);
 
-    public TitleBar Bar(IntPtr hwnd, bool zoomed, float scale) =>
+    public TitleBar Bar(HWND hwnd, bool zoomed, float scale) =>
         manager.KnownBar(hwnd, zoomed, scale)
         ?? new TitleBar(
             zoomed ? 0 : 1,
@@ -910,13 +920,13 @@ internal sealed class TabGroup : IDisposable
             || probing
             || measureTimer.Enabled
             || Environment.TickCount64 - lastTitleRead < ZoomCheckMilliseconds
-            || window == IntPtr.Zero
-            || Native.GetForegroundWindow() != window
-            || !Native.IsWindowVisible(window)
-            || Native.IsIconic(window)
+            || window == default
+            || PInvoke.GetForegroundWindow() != window
+            || !PInvoke.IsWindowVisible(window)
+            || PInvoke.IsIconic(window)
         )
             return;
-        var zoomed = Native.IsZoomed(window);
+        var zoomed = PInvoke.IsZoomed(window);
         var scale = Win.Scale(window);
         if (
             manager.KnownBar(window, zoomed, scale) is not { } bar
@@ -925,7 +935,10 @@ internal sealed class TabGroup : IDisposable
             return;
         var bounds = zoomed ? Win.WorkArea(window) : Win.VisibleBounds(window);
         var sample = new Point(bounds.Right - Dip(23, scale), bounds.Top + bar.Top + Dip(4, scale));
-        if (Native.GetAncestor(Native.WindowFromPoint(sample), Native.GA_ROOT) != window)
+        if (
+            PInvoke.GetAncestor(PInvoke.WindowFromPoint(sample), GET_ANCESTOR_FLAGS.GA_ROOT)
+            != window
+        )
             return;
         zoomChecking = true;
         Task.Run(() => TitleBarProbe.ScreenCaption(bounds, bar.Top, scale, colors.Background))
@@ -977,9 +990,9 @@ internal sealed class TabGroup : IDisposable
 
     void MeasureTitleBar()
     {
-        if (active == IntPtr.Zero || !Native.IsWindowVisible(active) || Native.IsIconic(active))
+        if (active == default || !PInvoke.IsWindowVisible(active) || PInvoke.IsIconic(active))
             return;
-        var zoomed = Native.IsZoomed(active);
+        var zoomed = PInvoke.IsZoomed(active);
         var window = zoomed ? Win.WorkArea(active) : Win.VisibleBounds(active);
         var scale = Win.Scale(active);
         if (
@@ -999,7 +1012,7 @@ internal sealed class TabGroup : IDisposable
         }
         lastTitleRead = Environment.TickCount64;
         observedCaption = (active, bar.Height);
-        var focused = Native.GetForegroundWindow() == active;
+        var focused = PInvoke.GetForegroundWindow() == active;
         manager.RememberColors(active, focused, bar.Colors);
         strip.ApplyTheme(bar.Colors, manager.Hints(active), focused);
         if (bar.TextBeforeButtons)
@@ -1044,7 +1057,7 @@ internal sealed class TabGroup : IDisposable
         );
 
     readonly record struct Joining(
-        IntPtr Previous,
+        HWND Previous,
         string Title,
         Rectangle Bounds,
         bool Zoomed,
