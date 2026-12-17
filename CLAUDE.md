@@ -21,6 +21,8 @@
   The Marketplace shows this file, and `release.yml` fails a tag without the section.
 - Before tagging, `dotnet build src/VsCodeTabs -c Release` must finish without warnings, `npm run lint` and `npm test` in `extension/` must pass, and `npm ci && npm run package` there must build the `.vsix`.
   Delete that `.vsix` afterwards.
+  Packaging publishes the helper with Native AOT, which works only on Windows.
+  On Linux, skip packaging and rely on the Native AOT publish step that `ci.yml` runs before either lane publishes.
 - Pushing the tag starts the Release workflow: it runs the checks of `ci.yml`, then its `release` job creates the GitHub release with `vscode-tabs-win32-x64-X.Y.Z.vsix` and publishes that file to the Marketplace.
   Pushing `main` and the tag together also starts a branch run, so `gh run list --workflow=Release` shows two runs.
 - Publishing uses Marketplace Trusted Publishing, so the repository holds no token.

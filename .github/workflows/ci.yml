@@ -23,6 +23,8 @@ jobs:
           dotnet csharpier check .
       - name: Unit tests
         run: dotnet test --project tests/VsCodeTabs.Tests
+      - name: Native AOT publish
+        run: dotnet publish src/VsCodeTabs -c Release -p:DebugType=none -o out/helper
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc

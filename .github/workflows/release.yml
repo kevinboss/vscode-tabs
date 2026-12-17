@@ -2,8 +2,8 @@ name: Release
 
 # Push a vX.Y.Z tag to build the .vsix, attach it to a GitHub Release and
 # publish it to the VS Code Marketplace. Every other push to main publishes a
-# pre-release. The csproj sets EnableWindowsTargeting, so the Windows helper
-# cross-builds on Linux. Publishing uses Marketplace Trusted Publishing: a
+# pre-release. Both lanes run on Windows, because Native AOT builds the helper
+# and cannot cross-compile. Publishing uses Marketplace Trusted Publishing: a
 # policy on the kevinboss publisher trusts this workflow file, so both lanes
 # live here, and vsce exchanges the job's GitHub OIDC token for a Marketplace one.
 on:
@@ -21,7 +21,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: checks
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     permissions:
       contents: write
       id-token: write
@@ -101,7 +101,7 @@ jobs:
   pre-release:
     if: github.ref == 'refs/heads/main'
     needs: checks
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     permissions:
       contents: read
       id-token: write
