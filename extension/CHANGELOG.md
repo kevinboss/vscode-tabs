@@ -4,7 +4,7 @@ All notable changes to the Window Tabs extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.22.0] - 2026-12-19
 
 ### Fixed
 - A new VS Code window no longer shows up at its own size or with the Windows open animation before it joins as a tab, whatever opened it.
@@ -166,6 +166,7 @@ First Marketplace release.
 - On first start the extension offers to set the four VS Code settings the tab bar needs.
 - The helper is bundled as a self-contained exe. When the extension updates, the newer exe takes over from the running one without restoring the grouped windows.
 
+[0.22.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.22.0
 [0.20.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.20.0
 [0.18.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.18.0
 [0.16.0]: https://github.com/kevinboss/vscode-tabs/releases/tag/v0.16.0
