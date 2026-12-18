@@ -35,11 +35,7 @@ internal static class Program
             .ToList();
         try
         {
-            if (
-                own is null
-                || running.Count == 0
-                || running.Any(process => !(VersionOf(process) < own))
-            )
+            if (own is null || running.Count == 0 || running.Any(process => !IsOlder(process, own)))
                 return false;
             if (!CommandPipe.Send("handover"))
                 return false;
@@ -76,11 +72,31 @@ internal static class Program
         }
     }
 
+    static bool IsOlder(Process process, Version own)
+    {
+        // VS Code deletes an older version's folder once a newer one is installed, even while that version's helper still runs.
+        if (ExecutablePath(process) is { } path && !File.Exists(path))
+            return true;
+        return VersionOf(process) < own;
+    }
+
+    static string? ExecutablePath(Process process)
+    {
+        try
+        {
+            return process.MainModule?.FileName;
+        }
+        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     static Version? VersionOf(Process process)
     {
         try
         {
-            var path = process.MainModule?.FileName;
+            var path = ExecutablePath(process);
             if (path is null)
                 return null;
             var info = FileVersionInfo.GetVersionInfo(path);
@@ -91,7 +107,7 @@ internal static class Program
                 info.FilePrivatePart
             );
         }
-        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+        catch (FileNotFoundException)
         {
             return null;
         }

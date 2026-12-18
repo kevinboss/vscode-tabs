@@ -4,6 +4,11 @@ All notable changes to the Window Tabs extension are documented here. The
 format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the
 project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- After an update, the new version takes over the tab bar when a window reloads, instead of only after VS Code restarts.
+
 ## [0.20.0] - 2026-12-16
 
 ### Added
