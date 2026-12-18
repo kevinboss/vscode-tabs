@@ -12,7 +12,7 @@ project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 - The mouse pointer no longer disappears over the tab bar of a newly opened tab.
 - The tab bar no longer shows up at the wrong size after several tabs were opened in a row.
 - A click on the `+` button or a tab no longer goes to VS Code while tabs are sliding into place.
-- After an update, the new version takes over the tab bar when a window reloads, instead of only after VS Code restarts.
+- After an update, the new version takes over the tab bar even when VS Code has already removed the previous version's files.
 - Uninstalling the extension removes the tab bar right away, and disabling it removes the tab bar within 15 seconds, instead of only once VS Code closes.
 
 ## [0.20.0] - 2026-12-16
