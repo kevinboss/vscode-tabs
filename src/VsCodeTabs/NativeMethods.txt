@@ -77,6 +77,10 @@ SetTimer
 SetWindowLongPtr
 SetWindowPos
 SetWinEventHook
+LoadLibrary
+DWM_CLOAKED_APP
+GetProcAddress
+FreeLibrary
 Shell_NotifyIcon
 ShowWindow
 SystemParametersInfo

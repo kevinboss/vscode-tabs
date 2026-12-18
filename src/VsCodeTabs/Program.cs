@@ -12,6 +12,8 @@ internal static class Program
         if (!created && !TakeOver(mutex))
             return;
 
+        // While VS Code starts several windows the machine runs out of CPU, and the strip has to keep drawing frames.
+        Thread.CurrentThread.Priority = ThreadPriority.AboveNormal;
         TabManager? manager = null;
         UiThread.Install(exception => Fail(manager, exception));
         using var owned = manager = new TabManager();

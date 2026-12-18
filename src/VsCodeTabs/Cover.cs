@@ -4,12 +4,13 @@ internal sealed class Cover : Overlay
 {
     Cover() { }
 
-    public static Cover? Over(Rectangle bounds, Rectangle hole)
+    /// <summary>Copies the screen behind <paramref name="bounds"/>, leaving <paramref name="hole"/> transparent. Runs on any thread.</summary>
+    public static Dib? Capture(Rectangle bounds, Rectangle hole)
     {
         if (bounds.Width <= 0 || bounds.Height <= 0)
             return null;
 
-        using var canvas = new Dib(bounds.Width, bounds.Height);
+        var canvas = new Dib(bounds.Width, bounds.Height);
         canvas.CopyFromScreen(bounds.X, bounds.Y);
         canvas.MakeOpaque();
         if (!hole.IsEmpty)
@@ -25,7 +26,11 @@ internal sealed class Cover : Overlay
             for (var y = clear.Top; y < clear.Bottom; y++)
                 canvas.Row(y).Slice(clear.Left, clear.Width).Clear();
         }
+        return canvas;
+    }
 
+    public static Cover Show(Dib canvas, Rectangle bounds)
+    {
         var cover = new Cover();
         Layered.Present(cover.Handle, canvas, bounds);
         return cover;

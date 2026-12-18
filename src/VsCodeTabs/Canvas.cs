@@ -244,7 +244,9 @@ internal sealed unsafe class Canvas(bool transparent) : IDisposable
     {
         var properties = new D2D1_RENDER_TARGET_PROPERTIES
         {
-            type = D2D1_RENDER_TARGET_TYPE.D2D1_RENDER_TARGET_TYPE_DEFAULT,
+            // On the graphics card, EndDraw waits for the copy back into the DC behind everything else queued there,
+            // which is up to 400 ms while VS Code renders new windows. A strip this small costs little to draw on the CPU.
+            type = D2D1_RENDER_TARGET_TYPE.D2D1_RENDER_TARGET_TYPE_SOFTWARE,
             pixelFormat = new D2D1_PIXEL_FORMAT
             {
                 format = DXGI_FORMAT.DXGI_FORMAT_B8G8R8A8_UNORM,

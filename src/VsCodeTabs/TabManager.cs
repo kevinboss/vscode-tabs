@@ -32,6 +32,7 @@ internal sealed unsafe class TabManager : IDisposable
     readonly Dictionary<object, Host> hosts = [];
     readonly Dictionary<object, TitleFormat> titleFormats = [];
     readonly HashSet<HWND> auxiliary = [];
+    readonly TransitionHook transitionHook = new(AppContext.BaseDirectory);
     readonly UiTimer pruneTimer = new() { Interval = 1000 };
     readonly UiTimer dragTimer = new() { Interval = 10 };
     readonly string stateDirectory;
@@ -235,6 +236,7 @@ internal sealed unsafe class TabManager : IDisposable
             return;
         var group = groups.FirstOrDefault(each => each.Tabs.Count == 0) ?? CreateGroup();
         group.Load(members);
+        WatchTabbedProcesses();
         var foreground = PInvoke.GetForegroundWindow();
         ActivateFirst(group, members, foreground);
         if (group.Contains(foreground))
@@ -257,6 +259,13 @@ internal sealed unsafe class TabManager : IDisposable
             group.Dispose();
         }
     }
+
+    void WatchTabbedProcesses() =>
+        transitionHook.WatchOnly(
+            groups
+                .SelectMany(group => group.Tabs)
+                .Select(hwnd => (Win.ProcessId(hwnd), Win.ThreadId(hwnd)))
+        );
 
     static bool IsFrom(HWND hwnd, string executable) =>
         string.Equals(Win.ProcessPath(hwnd), executable, StringComparison.OrdinalIgnoreCase);
@@ -394,6 +403,8 @@ internal sealed unsafe class TabManager : IDisposable
 
     public Transitions Transitions { get; } = new();
 
+    public WindowQueue Windows { get; } = new();
+
     public void Start()
     {
         var first = CreateGroup();
@@ -414,6 +425,7 @@ internal sealed unsafe class TabManager : IDisposable
             installations.Add((installations.Count == 0 ? first : CreateGroup(), members.ToList()));
         foreach (var (group, members) in installations)
             group.Load(members);
+        WatchTabbedProcesses();
 
         const uint flags = PInvoke.WINEVENT_OUTOFCONTEXT | PInvoke.WINEVENT_SKIPOWNPROCESS;
         hooks.Add(
@@ -488,16 +500,21 @@ internal sealed unsafe class TabManager : IDisposable
         );
     }
 
+    /// <summary>Brings every parked window back and waits until that is done, for when the helper is about to end.</summary>
     public void RestoreAll()
     {
         foreach (var group in groups)
             group.RestoreAll();
+        Windows.Dispose();
+        Transitions.Dispose();
+        Taskbar.Flush();
     }
 
     public void Dispose()
     {
         if (current == this)
             current = null;
+        transitionHook.Dispose();
         foreach (var hook in hooks)
             PInvoke.UnhookWinEvent(hook);
         hooks.Clear();
@@ -512,7 +529,9 @@ internal sealed unsafe class TabManager : IDisposable
                 group.Dispose();
         }
         groups.Clear();
+        Windows.Dispose();
         Transitions.Dispose();
+        Taskbar.Flush();
     }
 
     public void HandOver()
@@ -745,6 +764,7 @@ internal sealed unsafe class TabManager : IDisposable
         foreach (var key in titleColors.Keys.Where(key => !PInvoke.IsWindow(key.Hwnd)).ToList())
             titleColors.Remove(key);
         auxiliary.RemoveWhere(hwnd => !PInvoke.IsWindow(hwnd));
+        WatchTabbedProcesses();
         Win.ForgetExitedProcesses();
         foreach (var key in titleBars.Keys.Where(key => !PInvoke.IsWindow(key.Hwnd)).ToList())
             titleBars.Remove(key);

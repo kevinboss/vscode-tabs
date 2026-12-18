@@ -63,6 +63,8 @@ Microsoft.Testing.Platform, which xUnit v3 needs on the .NET 10 SDK.
 
 To test a custom build of the helper without repackaging, point the
 `vscodeTabs.executable` setting at your compiled `vscode-tabs.exe`.
+Publish it with `dotnet publish`, which also puts `vscode-tabs-hook.dll` next to
+it. Without that library, new windows show up at their own size before they join a group.
 
 Window handling cannot be unit tested, so check changes to it by hand. Use a
 portable VS Code (the zip with a `data` folder) with two or three folders open:
@@ -79,7 +81,11 @@ windows.
   tabs back.
 - Switch tabs with `Ctrl+Tab` and by clicking. The strip stays in place and
   the incoming window's title never flashes through.
-- Click `+` once. Exactly one new window opens and joins as a tab.
+- Click `+` once. Exactly one new window opens and joins as a tab. It never
+  shows up at its own size or with the Windows open animation, and the tab
+  strip stays in place. Repeat with `Ctrl+Shift+N` and File > New Window.
+- Click `+` five times in quick succession. The new tabs grow smoothly, the
+  strip answers hovering meanwhile, and the mouse pointer stays visible over it.
 - Drag a tab out of the strip. It floats as its own window with the right
   colours from the first frame. Drop it on a visible strip: it joins. Drop it
   where another app covers a strip: it floats instead.

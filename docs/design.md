@@ -58,6 +58,56 @@ tabs receive `WS_EX_TOOLWINDOW`, are removed from the taskbar through
 disabled briefly during switches, opens, and closes so windows swap in place
 instead of animating from off-screen.
 
+## New windows stay hidden until they are in place
+
+The helper hides each new VS Code window from inside VS Code until it has placed the window in its group.
+For that it registers an in-context hook for `EVENT_OBJECT_CREATE` through `EVENT_OBJECT_SHOW` on each VS Code process that has windows in a tab group, limited to the thread that creates its windows.
+VS Code shows a new window at its own default size within a few milliseconds of creating it, and the helper's out-of-context `EVENT_OBJECT_CREATE` arrives after that.
+Without the hook, the window would show up away from the group first, with the Windows open or maximize animation.
+
+Windows loads `vscode-tabs-hook.dll` into that process and calls it while the window is created, before VS Code can show it.
+The library turns off transitions and cloaks the window (`DWMWA_CLOAK`) for any window the helper treats as a VS Code frame.
+
+The library is written in C without the C runtime (`src/VsCodeTabs/TransitionHook.c`).
+
+Only the process that cloaked a window may uncloak it, so once the helper has placed the window, the helper posts the registered message `VsCodeTabs.Reveal` to that window.
+The library catches that message with a `WH_GETMESSAGE` hook on VS Code's thread and uncloaks the window there.
+A thread timer uncloaks any window still cloaked 1.5 seconds after VS Code showed it, so windows that never join a group, or whose helper died, still appear.
+
+The library pins itself in VS Code's process and stays loaded until VS Code restarts, because its message hook and timer belong to VS Code's thread and keep running after the helper exits.
+Because VS Code keeps that file loaded, the helper loads a content-named copy from `%LOCALAPPDATA%\vscode-tabs\hook` so the extension's folder can still be replaced.
+
+The helper turns transitions back on 15 seconds after creation, once the window has joined a group, or when the helper ends, including after a crash.
+
+The helper updates the list of watched processes every second and removes its own hook when it exits or hands over.
+
+## Window calls run on a thread of their own
+
+Calls on VS Code's windows run in order on a separate thread (`WindowQueue`), and taskbar calls run on a thread of their own.
+Neither blocks the UI thread that draws the tab strip and its animations.
+Calls such as `SetWindowPos` or `ShowWindow` on another process's window wait until that process has handled them, which takes 100 to 200 milliseconds while VS Code builds a new window.
+Each taskbar call also waits for Explorer.
+
+The helper's state, such as the active tab and the parked windows, still changes at once on the UI thread, and the strip is placed in a follow-up once the queued calls are done.
+For a new window, the strip moves onto it only after it has its final size, the window is revealed after that, and the previous window is parked only once the new one is visible.
+
+## Drawing the strip in software
+
+The strip draws with a Direct2D render target in software.
+On the graphics card, every frame waited for the copy back into the window's device context behind everything VS Code had queued there, up to 400 milliseconds while it renders new windows.
+
+The helper's UI thread runs at above-normal priority.
+When VS Code starts several windows at once, it uses every core.
+Drawing a frame then took the strip up to 200 milliseconds without using more processor time than usual.
+The strip needs a few milliseconds per frame, so the higher priority takes almost nothing from VS Code.
+
+## Clicks between the tabs go to VS Code
+
+Where the strip shows neither a tab nor the `+` button, it lets clicks through to VS Code's title bar with `WS_EX_TRANSPARENT`.
+`HTTRANSPARENT` from `WM_NCHITTEST` would only pass a click on to windows of the strip's own thread, and the title bar belongs to VS Code's process.
+
+The strip updates `WS_EX_TRANSPARENT` on a 30-millisecond timer, on every animation frame, and whenever the strip moves, so tabs or the `+` button sliding under a resting pointer still receive clicks.
+
 ## The strip sets its own cursor
 
 The strip handles `WM_SETCURSOR` itself, because if it passes the message on, a VS Code window that has not drawn its page yet sets no cursor at all.

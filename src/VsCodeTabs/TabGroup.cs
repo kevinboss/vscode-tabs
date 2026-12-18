@@ -15,6 +15,7 @@ internal sealed class TabGroup : IDisposable
     const int MeasureAttempts = 10;
     const int ParkingGap = 1000;
     const int SettleMilliseconds = 2000;
+    const int RevealWaitMilliseconds = 500;
     const int QuietMilliseconds = 300;
     const int CloseQuietMilliseconds = 10000;
     const int ClosingTimeoutMilliseconds = 15000;
@@ -22,6 +23,7 @@ internal sealed class TabGroup : IDisposable
     const int FollowMilliseconds = 300;
     const int JoinCheckMilliseconds = 15000;
     const int ZoomCheckMilliseconds = 500;
+    const int FocusMilliseconds = 1000;
     const int WindowButtonsDip = 138;
 
     readonly TabManager manager;
@@ -39,9 +41,13 @@ internal sealed class TabGroup : IDisposable
     readonly UiTimer zoomTimer = new() { Interval = ZoomCheckMilliseconds };
 
     Cover? cover;
+    bool covering;
+    HWND unplaced;
+    int coverGeneration;
     readonly List<long> pending = [];
     readonly Dictionary<HWND, long> loading = [];
     bool probing;
+    bool measuring;
     HWND coveredFrom;
     long coverUntil;
     HWND active;
@@ -52,6 +58,10 @@ internal sealed class TabGroup : IDisposable
     int geometryChanges;
     int focusWatch;
     bool zoomChecking;
+    bool released;
+    HWND focusing;
+    long focusUntil;
+    (HWND Window, bool Maximized) placing;
     long lastTitleRead;
     (HWND Window, int Caption) observedCaption;
 
@@ -105,7 +115,7 @@ internal sealed class TabGroup : IDisposable
     public void Switch(HWND hwnd)
     {
         if (hwnd == active)
-            PInvoke.SetForegroundWindow(hwnd);
+            manager.Windows.Enqueue(() => PInvoke.SetForegroundWindow(hwnd));
         else
             Activate(hwnd, focus: true);
     }
@@ -204,11 +214,9 @@ internal sealed class TabGroup : IDisposable
         DropCover();
         if (active == default || !PInvoke.IsWindowVisible(active) || PInvoke.IsIconic(active))
             return;
-        pending.Add(Environment.TickCount64);
+        pending.Add(FrameClock.Now);
         strip.Refresh();
-        cover = Cover.Over(TitleBarArea(active), strip.ScreenBounds);
-        coveredFrom = active;
-        coverUntil = Environment.TickCount64 + CoverTimeoutMilliseconds;
+        ShowCoverOver(active);
         coverTimer.Start();
     }
 
@@ -220,14 +228,14 @@ internal sealed class TabGroup : IDisposable
             pending.RemoveAt(0);
         }
         else
-            loading[hwnd] = Environment.TickCount64;
+            loading[hwnd] = FrameClock.Now;
         coverTimer.Start();
     }
 
     void CheckCover()
     {
-        var now = Environment.TickCount64;
-        if (cover is not null && now >= coverUntil)
+        var now = FrameClock.Now;
+        if (covering && now >= coverUntil)
             DropCover();
         if (
             pending.RemoveAll(since => now >= since + CoverTimeoutMilliseconds) > 0
@@ -246,7 +254,7 @@ internal sealed class TabGroup : IDisposable
     void ProbeActive()
     {
         var target = active;
-        var waiting = (cover is not null && target != coveredFrom) || loading.ContainsKey(target);
+        var waiting = (covering && target != coveredFrom) || loading.ContainsKey(target);
         if (probing || !waiting || !PInvoke.IsWindowVisible(target))
             return;
         probing = true;
@@ -267,7 +275,7 @@ internal sealed class TabGroup : IDisposable
 
     void OnTitleBarDrawn(HWND hwnd)
     {
-        if (cover is not null && hwnd == active && hwnd != coveredFrom)
+        if (covering && hwnd == active && hwnd != coveredFrom)
         {
             if (pending.Count > 0)
                 MoveCover(hwnd);
@@ -278,13 +286,30 @@ internal sealed class TabGroup : IDisposable
         StopCoverTimerWhenIdle();
     }
 
-    void MoveCover(HWND hwnd)
+    void MoveCover(HWND hwnd) => ShowCoverOver(hwnd);
+
+    void ShowCoverOver(HWND hwnd)
     {
-        var next = Cover.Over(TitleBarArea(hwnd), strip.ScreenBounds);
-        cover?.Dispose();
-        cover = next;
+        var generation = ++coverGeneration;
+        var bounds = TitleBarArea(hwnd);
+        var hole = strip.ScreenBounds;
+        covering = true;
         coveredFrom = hwnd;
-        coverUntil = Environment.TickCount64 + CoverTimeoutMilliseconds;
+        coverUntil = FrameClock.Now + CoverTimeoutMilliseconds;
+        // Copying the screen waits for the compositor, which would stall the tab's insert animation.
+        Task.Run(() => Cover.Capture(bounds, hole))
+            .ContinueWith(
+                task =>
+                {
+                    using var canvas = task.IsCompletedSuccessfully ? task.Result : null;
+                    if (canvas is null || generation != coverGeneration || strip.IsDisposed)
+                        return;
+                    var next = Cover.Show(canvas, bounds);
+                    cover?.Dispose();
+                    cover = next;
+                },
+                TaskScheduler.FromCurrentSynchronizationContext()
+            );
     }
 
     void EndLoading(HWND hwnd)
@@ -295,12 +320,14 @@ internal sealed class TabGroup : IDisposable
 
     void StopCoverTimerWhenIdle()
     {
-        if (cover is null && pending.Count == 0 && loading.Count == 0)
+        if (!covering && pending.Count == 0 && loading.Count == 0)
             coverTimer.Stop();
     }
 
     void DropCover()
     {
+        coverGeneration++;
+        covering = false;
         cover?.Dispose();
         cover = null;
         StopCoverTimerWhenIdle();
@@ -335,27 +362,32 @@ internal sealed class TabGroup : IDisposable
 
     public void RestoreAll()
     {
+        var above = active;
+        var bounds = frame;
         foreach (var hwnd in stashed.Where(hwnd => PInvoke.IsWindow(hwnd)).ToList())
         {
             Unstash(hwnd);
-            if (PInvoke.IsZoomed(hwnd))
+            manager.Windows.Enqueue(() =>
             {
-                var bounds = Win.MaximizedBounds(active != default ? active : hwnd);
-                PInvoke.SetWindowPos(
-                    hwnd,
-                    active,
-                    bounds.X,
-                    bounds.Y,
-                    bounds.Width,
-                    bounds.Height,
-                    SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
-                );
-                Win.RepairMaximizedFrame(hwnd);
-            }
-            else if (!frame.IsEmpty)
-                Win.SetVisibleBounds(hwnd, frame, active, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
-            else
-                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED);
+                if (PInvoke.IsZoomed(hwnd))
+                {
+                    var maximized = Win.MaximizedBounds(above != default ? above : hwnd);
+                    PInvoke.SetWindowPos(
+                        hwnd,
+                        above,
+                        maximized.X,
+                        maximized.Y,
+                        maximized.Width,
+                        maximized.Height,
+                        SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                    );
+                    Win.RepairMaximizedFrame(hwnd);
+                }
+                else if (!bounds.IsEmpty)
+                    Win.SetVisibleBounds(hwnd, bounds, above, SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+                else
+                    PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWMAXIMIZED);
+            });
         }
     }
 
@@ -367,6 +399,7 @@ internal sealed class TabGroup : IDisposable
 
     public void Release()
     {
+        released = true;
         closing.Clear();
         DropCover();
         coverTimer.Dispose();
@@ -379,6 +412,11 @@ internal sealed class TabGroup : IDisposable
 
     public void OnForeground(HWND hwnd)
     {
+        // Switching through tabs quickly reports each one coming to the front late, and following those would switch back.
+        if (focusing != default && hwnd != focusing && Environment.TickCount64 < focusUntil)
+            return;
+        if (hwnd == focusing)
+            focusing = default;
         promptClosing.RemoveWhere(tab => tab != hwnd);
         if (closeTimer.Enabled && stashed.Contains(hwnd))
             return;
@@ -455,13 +493,23 @@ internal sealed class TabGroup : IDisposable
             var bounds = Win.VisibleBounds(hwnd);
             if (hwnd == settling && Environment.TickCount64 < settlingUntil && !frame.IsEmpty)
             {
-                if (bounds != frame)
-                    Win.SetVisibleBounds(
-                        hwnd,
-                        frame,
-                        default,
-                        SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
-                    );
+                var settled = frame;
+                if (bounds != settled)
+                    manager.Windows.Enqueue(() =>
+                    {
+                        if (
+                            PInvoke.IsZoomed(hwnd)
+                            || PInvoke.IsIconic(hwnd)
+                            || Win.VisibleBounds(hwnd) == settled
+                        )
+                            return;
+                        Win.SetVisibleBounds(
+                            hwnd,
+                            settled,
+                            default,
+                            SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+                        );
+                    });
             }
             else
             {
@@ -523,14 +571,17 @@ internal sealed class TabGroup : IDisposable
                 active = default;
         }
         Unstash(hwnd);
-        if (!join.Zoomed && PInvoke.IsZoomed(hwnd))
-            PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_RESTORE);
-        Win.SetVisibleBounds(
-            hwnd,
-            join.Bounds,
-            HWND.HWND_TOP,
-            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
-        );
+        manager.Windows.Enqueue(() =>
+        {
+            if (!join.Zoomed && PInvoke.IsZoomed(hwnd))
+                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_RESTORE);
+            Win.SetVisibleBounds(
+                hwnd,
+                join.Bounds,
+                HWND.HWND_TOP,
+                SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
+            );
+        });
         SaveOrder();
         PlaceStrip();
         strip.Invalidate();
@@ -542,7 +593,13 @@ internal sealed class TabGroup : IDisposable
         var previous = active;
         var anchor = hwnd;
         var maximized = PInvoke.IsZoomed(hwnd) || (frame.IsEmpty && stashed.Contains(hwnd));
-        if (
+        // Until its placement has run, the previous window still sits where VS Code or the parking put it.
+        if (previous != default && previous != hwnd && previous == placing.Window)
+        {
+            anchor = previous;
+            maximized = placing.Maximized;
+        }
+        else if (
             previous != default
             && previous != hwnd
             && PInvoke.IsWindowVisible(previous)
@@ -574,9 +631,100 @@ internal sealed class TabGroup : IDisposable
             StartLoading(hwnd);
         }
         active = hwnd;
-        var swapped = SwapStrips(previous, hwnd);
+        // A window the library still cloaks has VS Code's default size, so the strip moves over once it is in place.
+        var hidden = Win.IsCloakedByOwner(hwnd);
+        var swapped = !hidden && SwapStrips(previous, hwnd);
+        if (hidden)
+            unplaced = hwnd;
         Unstash(hwnd);
 
+        var windows = manager.Windows;
+        var bounds = frame;
+        var placed = Rectangle.Empty;
+        placing = (hwnd, maximized);
+        windows.Enqueue(() => placed = Place(hwnd, maximized, bounds, anchor));
+        After(() =>
+        {
+            if (placing.Window == hwnd)
+                placing = default;
+        });
+        if (focus)
+        {
+            focusing = hwnd;
+            focusUntil = long.MaxValue;
+            windows.Enqueue(() => PInvoke.SetForegroundWindow(hwnd));
+            After(() =>
+            {
+                if (focusing == hwnd)
+                    focusUntil = Environment.TickCount64 + FocusMilliseconds;
+            });
+        }
+        if (!hidden)
+        {
+            ParkOthers(hwnd, swapped ? spare : null, maximized, () => placed);
+            return;
+        }
+        After(() =>
+        {
+            if (unplaced == hwnd)
+                unplaced = default;
+            if (hwnd != active)
+            {
+                TransitionHook.Reveal(hwnd);
+                return;
+            }
+            var replaced = SwapStrips(strip.AttachedTo, hwnd) ? spare : null;
+            PlaceStrip();
+            strip.Refresh();
+            TransitionHook.Reveal(hwnd);
+            // Parking the old window before the new one shows would uncover whatever lies behind both.
+            windows.Enqueue(() => WaitUntilShown(hwnd));
+            ParkOthers(hwnd, replaced, maximized, () => placed);
+        });
+    }
+
+    void ParkOthers(HWND hwnd, TabStrip? replaced, bool maximized, Func<Rectangle> placed)
+    {
+        var windows = manager.Windows;
+        foreach (var tab in tabs.Where(tab => tab != hwnd && !stashed.Contains(tab)).ToList())
+            Stash(tab);
+        var parked = stashed.ToHashSet();
+        windows.Enqueue(() =>
+        {
+            if (parked.Contains(PInvoke.GetForegroundWindow()))
+                PInvoke.SetForegroundWindow(hwnd);
+        });
+        After(() =>
+        {
+            if (!maximized && frame.IsEmpty)
+                frame = placed();
+            if (replaced is not null && replaced != strip)
+                replaced.HideStrip();
+            ShowFocus();
+            PlaceStrip();
+            strip.Invalidate();
+        });
+    }
+
+    void After(Action action) =>
+        manager.Windows.Then(() =>
+        {
+            if (!released)
+                action();
+        });
+
+    static void WaitUntilShown(HWND hwnd)
+    {
+        var until = Environment.TickCount64 + RevealWaitMilliseconds;
+        while (
+            PInvoke.IsWindow(hwnd) && Win.IsCloakedByOwner(hwnd) && Environment.TickCount64 < until
+        )
+            Thread.Sleep(5);
+    }
+
+    /// <summary>Puts a window where the group shows its active tab, and returns those bounds when it is not maximized.</summary>
+    static Rectangle Place(HWND hwnd, bool maximized, Rectangle frame, HWND anchor)
+    {
         if (maximized)
         {
             if (!PInvoke.IsZoomed(hwnd))
@@ -604,35 +752,18 @@ internal sealed class TabGroup : IDisposable
                 );
             }
             Win.RepairMaximizedFrame(hwnd);
+            return Rectangle.Empty;
         }
-        else
-        {
-            if (PInvoke.IsIconic(hwnd) || PInvoke.IsZoomed(hwnd))
-                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
-            var current = Win.VisibleBounds(hwnd);
-            if (frame.IsEmpty)
-                frame = current;
-            Win.SetVisibleBounds(
-                hwnd,
-                frame,
-                HWND.HWND_TOP,
-                SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
-            );
-        }
-
-        if (focus)
-            PInvoke.SetForegroundWindow(hwnd);
-
-        foreach (var tab in tabs.Where(tab => tab != hwnd && !stashed.Contains(tab)).ToList())
-            Stash(tab);
-        if (stashed.Contains(PInvoke.GetForegroundWindow()))
-            PInvoke.SetForegroundWindow(hwnd);
-
-        if (swapped)
-            spare.HideStrip();
-        ShowFocus();
-        PlaceStrip();
-        strip.Invalidate();
+        if (PInvoke.IsIconic(hwnd) || PInvoke.IsZoomed(hwnd))
+            PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+        var target = frame.IsEmpty ? Win.VisibleBounds(hwnd) : frame;
+        Win.SetVisibleBounds(
+            hwnd,
+            target,
+            HWND.HWND_TOP,
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
+        );
+        return target;
     }
 
     public void ShowFocus()
@@ -733,26 +864,32 @@ internal sealed class TabGroup : IDisposable
     void Stash(HWND hwnd)
     {
         stashed.Add(hwnd);
-        Win.SetToolWindow(hwnd, true);
-        Taskbar.Remove(hwnd);
         var parking = ParkingSpot(hwnd);
-        PInvoke.SetWindowPos(
-            hwnd,
-            HWND.HWND_BOTTOM,
-            parking.X,
-            parking.Y,
-            0,
-            0,
-            SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
-        );
+        manager.Windows.Enqueue(() =>
+        {
+            Win.SetToolWindow(hwnd, true);
+            Taskbar.Remove(hwnd);
+            PInvoke.SetWindowPos(
+                hwnd,
+                HWND.HWND_BOTTOM,
+                parking.X,
+                parking.Y,
+                0,
+                0,
+                SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE
+            );
+        });
     }
 
     void Unstash(HWND hwnd)
     {
         if (!stashed.Remove(hwnd) && !Win.IsStashed(hwnd))
             return;
-        Win.SetToolWindow(hwnd, false);
-        Taskbar.Add(hwnd);
+        manager.Windows.Enqueue(() =>
+        {
+            Win.SetToolWindow(hwnd, false);
+            Taskbar.Add(hwnd);
+        });
     }
 
     Point ParkingSpot(HWND hwnd)
@@ -822,19 +959,25 @@ internal sealed class TabGroup : IDisposable
         manager.Transitions.Hold(hwnd, QuietMilliseconds);
         Unstash(hwnd);
         strip.Attach(hwnd);
-        if (PInvoke.IsIconic(hwnd) || PInvoke.IsZoomed(hwnd))
-            PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
         frame = bounds;
-        Win.SetVisibleBounds(
-            hwnd,
-            frame,
-            HWND.HWND_TOP,
-            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
-        );
-        PInvoke.SetForegroundWindow(hwnd);
-        ShowFocus();
-        PlaceStrip();
-        strip.Invalidate();
+        manager.Windows.Enqueue(() =>
+        {
+            if (PInvoke.IsIconic(hwnd) || PInvoke.IsZoomed(hwnd))
+                PInvoke.ShowWindow(hwnd, SHOW_WINDOW_CMD.SW_SHOWNOACTIVATE);
+            Win.SetVisibleBounds(
+                hwnd,
+                bounds,
+                HWND.HWND_TOP,
+                SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_SHOWWINDOW
+            );
+            PInvoke.SetForegroundWindow(hwnd);
+        });
+        After(() =>
+        {
+            ShowFocus();
+            PlaceStrip();
+            strip.Invalidate();
+        });
     }
 
     public void Insert(HWND hwnd, int index)
@@ -868,6 +1011,9 @@ internal sealed class TabGroup : IDisposable
 
     void PlaceStrip()
     {
+        // Until a new window is in place, the strip stays on the window that is still showing.
+        if (active != default && active == unplaced)
+            return;
         if (active == default || !PInvoke.IsWindowVisible(active))
         {
             strip.HideStrip();
@@ -918,12 +1064,16 @@ internal sealed class TabGroup : IDisposable
         if (
             zoomChecking
             || probing
+            || measuring
             || measureTimer.Enabled
             || Environment.TickCount64 - lastTitleRead < ZoomCheckMilliseconds
             || window == default
             || PInvoke.GetForegroundWindow() != window
             || !PInvoke.IsWindowVisible(window)
             || PInvoke.IsIconic(window)
+            || Win.IsCloakedByOwner(window)
+            // The cover is a picture of an earlier title bar, and reading it would size the strip for that one.
+            || covering
         )
             return;
         var zoomed = PInvoke.IsZoomed(window);
@@ -990,36 +1140,49 @@ internal sealed class TabGroup : IDisposable
 
     void MeasureTitleBar()
     {
-        if (active == default || !PInvoke.IsWindowVisible(active) || PInvoke.IsIconic(active))
-            return;
-        var zoomed = PInvoke.IsZoomed(active);
-        var window = zoomed ? Win.WorkArea(active) : Win.VisibleBounds(active);
-        var scale = Win.Scale(active);
-        if (
-            TitleBarProbe.Measure(
-                active,
-                window,
-                scale,
-                strip.TabAreaScreenBounds,
-                manager.TextHeight(active, zoomed, scale)
-            )
-            is not { } bar
-        )
+        if (measuring)
         {
-            if (++failedMeasurements < MeasureAttempts)
-                measureTimer.Start();
+            measureTimer.Start();
             return;
         }
+        if (active == default || !PInvoke.IsWindowVisible(active) || PInvoke.IsIconic(active))
+            return;
+        var target = active;
+        var zoomed = PInvoke.IsZoomed(target);
+        var window = zoomed ? Win.WorkArea(target) : Win.VisibleBounds(target);
+        var scale = Win.Scale(target);
+        var exclude = strip.TabAreaScreenBounds;
+        var textHeight = manager.TextHeight(target, zoomed, scale);
+        measuring = true;
+        // The capture blocks until VS Code has drawn into it, so it stays off the thread that draws the strip.
+        Task.Run(() => TitleBarProbe.Measure(target, window, scale, exclude, textHeight))
+            .ContinueWith(
+                task =>
+                {
+                    measuring = false;
+                    if (strip.IsDisposed || target != active)
+                        return;
+                    if (task.IsCompletedSuccessfully && task.Result is { } bar)
+                        ApplyTitleBar(target, zoomed, scale, bar);
+                    else if (++failedMeasurements < MeasureAttempts)
+                        measureTimer.Start();
+                },
+                TaskScheduler.FromCurrentSynchronizationContext()
+            );
+    }
+
+    void ApplyTitleBar(HWND target, bool zoomed, float scale, TitleBar bar)
+    {
         lastTitleRead = Environment.TickCount64;
-        observedCaption = (active, bar.Height);
-        var focused = PInvoke.GetForegroundWindow() == active;
-        manager.RememberColors(active, focused, bar.Colors);
-        strip.ApplyTheme(bar.Colors, manager.Hints(active), focused);
+        observedCaption = (target, bar.Height);
+        var focused = PInvoke.GetForegroundWindow() == target;
+        manager.RememberColors(target, focused, bar.Colors);
+        strip.ApplyTheme(bar.Colors, manager.Hints(target), focused);
         if (bar.TextBeforeButtons)
-            manager.MarkText(active, zoomed, scale, bar.Height);
+            manager.MarkText(target, zoomed, scale, bar.Height);
         if (
             !manager.RememberBar(
-                active,
+                target,
                 zoomed,
                 scale,
                 bar with

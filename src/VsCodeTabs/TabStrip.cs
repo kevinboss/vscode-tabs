@@ -86,11 +86,12 @@ internal sealed unsafe class TabStrip : Win32Window, IAnimated
         UpdateAnimation();
         Invalidate();
         Update();
+        UpdatePassThrough();
     }
 
     void UpdateAnimation()
     {
-        var now = Environment.TickCount64;
+        var now = FrameClock.Now;
         BOOL enabled;
         motion =
             !PInvoke.SystemParametersInfo(
@@ -126,11 +127,11 @@ internal sealed unsafe class TabStrip : Win32Window, IAnimated
         if (!motion || !group.IsLoading(hwnd))
             return 1;
         var elapsed = Math.Clamp(
-            (Environment.TickCount64 - group.LoadingSince(hwnd)) / (double)InsertMilliseconds,
+            (FrameClock.Now - group.LoadingSince(hwnd)) / (double)InsertMilliseconds,
             0,
             1
         );
-        return CubicBezier(elapsed, 0, 0, 0, 1);
+        return CubicBezier(elapsed, 0.4, 0, 0.2, 1);
     }
 
     double ShimmerIntensity(HWND hwnd, long now)
@@ -256,6 +257,7 @@ internal sealed unsafe class TabStrip : Win32Window, IAnimated
         );
         Invalidate();
         Update();
+        UpdatePassThrough();
     }
 
     void SetScale(float newScale)
@@ -286,6 +288,7 @@ internal sealed unsafe class TabStrip : Win32Window, IAnimated
         );
         Invalidate();
         Update();
+        UpdatePassThrough();
     }
 
     void Recover()
@@ -458,7 +461,7 @@ internal sealed unsafe class TabStrip : Win32Window, IAnimated
     {
         UpdateAnimation();
         Arrange();
-        var now = Environment.TickCount64;
+        var now = FrameClock.Now;
         canvas.Begin(hdc, ClientSize);
         canvas.Clear(palette.Background);
         DrawAppIcon();

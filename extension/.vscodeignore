@@ -8,3 +8,4 @@ lint/**
 scripts/**
 bin/**
 !bin/vscode-tabs.exe
+!bin/vscode-tabs-hook.dll

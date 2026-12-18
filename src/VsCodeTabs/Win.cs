@@ -13,6 +13,7 @@ internal static unsafe class Win
 {
     static readonly Dictionary<uint, (HANDLE Handle, string? Path)> processPaths = [];
     static readonly Dictionary<HWND, FrameMargins> margins = [];
+    static readonly Lock marginsGate = new();
     static FrameMargins lastMargins;
 
     public static bool IsVsCodeMain(HWND hwnd, bool includeStashed = false) =>
@@ -87,6 +88,15 @@ internal static unsafe class Win
     {
         _ = PInvoke.GetWindowRect(hwnd, out var rect);
         return rect;
+    }
+
+    public static uint ThreadId(HWND hwnd) => PInvoke.GetWindowThreadProcessId(hwnd, null);
+
+    public static uint ProcessId(HWND hwnd)
+    {
+        uint processId;
+        _ = PInvoke.GetWindowThreadProcessId(hwnd, &processId);
+        return processId;
     }
 
     public static string? ProcessPath(HWND hwnd)
@@ -170,18 +180,20 @@ internal static unsafe class Win
             return new string(text, 0, PInvoke.GetWindowText(hwnd, text, capacity));
     }
 
-    public static bool IsCloaked(HWND hwnd)
+    /// <summary>Whether Windows hides the window, for example on another virtual desktop. A window its own process cloaked counts as shown.</summary>
+    public static bool IsCloaked(HWND hwnd) => (Cloaked(hwnd) & ~PInvoke.DWM_CLOAKED_APP) != 0;
+
+    public static bool IsCloakedByOwner(HWND hwnd) =>
+        (Cloaked(hwnd) & PInvoke.DWM_CLOAKED_APP) != 0;
+
+    static uint Cloaked(HWND hwnd)
     {
-        int cloaked;
+        uint cloaked;
         return PInvoke
-                .DwmGetWindowAttribute(
-                    hwnd,
-                    DWMWINDOWATTRIBUTE.DWMWA_CLOAKED,
-                    &cloaked,
-                    sizeof(int)
-                )
-                .Succeeded
-            && cloaked != 0;
+            .DwmGetWindowAttribute(hwnd, DWMWINDOWATTRIBUTE.DWMWA_CLOAKED, &cloaked, sizeof(uint))
+            .Succeeded
+            ? cloaked
+            : 0;
     }
 
     public static int TopBorder(HWND hwnd)
@@ -278,12 +290,14 @@ internal static unsafe class Win
                 .Succeeded
         )
         {
-            lastMargins = margins[hwnd] = new FrameMargins(
+            var measured = new FrameMargins(
                 inner.left - outer.left,
                 inner.top - outer.top,
                 outer.right - inner.right,
                 outer.bottom - inner.bottom
             );
+            lock (marginsGate)
+                lastMargins = margins[hwnd] = measured;
             return inner;
         }
         var known = MarginsOf(hwnd);
@@ -314,10 +328,17 @@ internal static unsafe class Win
         );
     }
 
-    public static void Forget(HWND hwnd) => margins.Remove(hwnd);
+    public static void Forget(HWND hwnd)
+    {
+        lock (marginsGate)
+            margins.Remove(hwnd);
+    }
 
-    static FrameMargins MarginsOf(HWND hwnd) =>
-        margins.TryGetValue(hwnd, out var known) ? known : lastMargins;
+    static FrameMargins MarginsOf(HWND hwnd)
+    {
+        lock (marginsGate)
+            return margins.TryGetValue(hwnd, out var known) ? known : lastMargins;
+    }
 
     public static string ClassName(HWND hwnd)
     {

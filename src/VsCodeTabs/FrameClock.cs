@@ -10,7 +10,8 @@ internal interface IAnimated
 
 internal static unsafe class FrameClock
 {
-    const uint WaitTimeoutMilliseconds = 100;
+    // The compositor clock stops while nothing on screen changes, such as right before an animation's first frame.
+    const uint WaitTimeoutMilliseconds = 16;
     const double MinFrameMilliseconds = 4;
 
     static readonly object Gate = new();
@@ -19,6 +20,9 @@ internal static unsafe class FrameClock
     static Thread? thread;
     static int queued;
     static bool compositorClock = true;
+
+    /// <summary>Milliseconds on the high-resolution clock, which unlike <see cref="Environment.TickCount64"/> advances between frames.</summary>
+    public static long Now => Stopwatch.GetTimestamp() * 1000 / Stopwatch.Frequency;
 
     public static void Subscribe(IAnimated subscriber)
     {

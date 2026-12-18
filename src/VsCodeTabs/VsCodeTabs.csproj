@@ -28,4 +28,60 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Windows.CsWin32" Version="0.3.371" PrivateAssets="all" />
   </ItemGroup>
+
+  <PropertyGroup>
+    <TransitionHookSource>$(MSBuildThisFileDirectory)TransitionHook.c</TransitionHookSource>
+    <VsWhere>$(MSBuildProgramFiles32)\Microsoft Visual Studio\Installer\vswhere.exe</VsWhere>
+  </PropertyGroup>
+
+  <!-- vcvarsall.bat of the Build Tools calls vswhere.exe through PATH, and Native AOT reads the error it prints as the linker's folder. -->
+  <UsingTask
+    TaskName="AddToPath"
+    TaskFactory="RoslynCodeTaskFactory"
+    AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll"
+  >
+    <ParameterGroup>
+      <Folder ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs">
+        <![CDATA[
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        if (!path.Split(';').Contains(Folder, StringComparer.OrdinalIgnoreCase))
+            Environment.SetEnvironmentVariable("PATH", path + ";" + Folder);
+        ]]>
+      </Code>
+    </Task>
+  </UsingTask>
+
+  <Target
+    Name="AddVsWhereToPath"
+    BeforeTargets="SetupOSSpecificProps"
+    Condition="Exists('$(VsWhere)')"
+  >
+    <AddToPath Folder="$([System.IO.Path]::GetDirectoryName('$(VsWhere)'))" />
+  </Target>
+
+  <!-- Native AOT already needs the Visual C++ build tools, which also compile the library that runs inside VS Code. -->
+  <Target Name="PublishTransitionHook" AfterTargets="Publish">
+    <PropertyGroup>
+      <TransitionHookObject>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'TransitionHook.obj'))</TransitionHookObject>
+      <TransitionHookLibrary>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PublishDir)', 'vscode-tabs-hook.dll'))</TransitionHookLibrary>
+    </PropertyGroup>
+    <Exec
+      Command="&quot;$(VsWhere)&quot; -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath"
+      ConsoleToMSBuild="true"
+      StandardOutputImportance="low"
+    >
+      <Output TaskParameter="ConsoleOutput" PropertyName="VisualStudioPath" />
+    </Exec>
+    <Error
+      Condition="'$(VisualStudioPath)' == ''"
+      Text="The Visual C++ build tools are needed to build $(TransitionHookSource)."
+    />
+    <Exec
+      Command="call &quot;$(VisualStudioPath)\VC\Auxiliary\Build\vcvars64.bat&quot; &gt;nul &amp;&amp; cl /nologo /O1 /GS- /W4 /WX /LD &quot;$(TransitionHookSource)&quot; /Fo&quot;$(TransitionHookObject)&quot; /Fe&quot;$(TransitionHookLibrary)&quot; /link /NOENTRY /NODEFAULTLIB /NOIMPLIB /NOEXP kernel32.lib user32.lib dwmapi.lib"
+      StandardOutputImportance="low"
+    />
+  </Target>
 </Project>
