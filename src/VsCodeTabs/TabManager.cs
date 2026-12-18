@@ -13,6 +13,9 @@ namespace VsCodeTabs;
 internal sealed unsafe class TabManager : IDisposable
 {
     const int IdleSecondsBeforeExit = 10;
+    const int ExtensionGraceSeconds = 15;
+    const int UninstallCheckMilliseconds = 250;
+    const int UninstallChecks = 12;
     const int RememberedFolders = 100;
     const int GrabLimitDip = 100;
     const int NewWindowQuietMilliseconds = 15000;
@@ -50,6 +53,7 @@ internal sealed unsafe class TabManager : IDisposable
     TabGroup? dropTarget;
     (uint Event, HWND Hwnd) lastQueued;
     int idleSeconds;
+    readonly ExtensionWatch extensionWatch = new(ExtensionGraceSeconds);
     int pendingCycle;
     bool cyclePosted;
     bool draining;
@@ -223,6 +227,29 @@ internal sealed unsafe class TabManager : IDisposable
             ShowTabs(executable);
         else
             RemoveTabs(executable);
+    }
+
+    /// <summary>
+    /// Restores the frames and taskbar buttons of an installation's windows when the extension is uninstalled or disabled.
+    /// A window that only disabled the extension for its workspace also reports this, so the tabs stay while another window of the installation is still connected.
+    /// </summary>
+    public void Uninstalled(string executable)
+    {
+        var checks = 0;
+        var timer = new UiTimer { Interval = UninstallCheckMilliseconds };
+        timer.Tick += (_, _) =>
+        {
+            var gone = !CommandPipe.HasListenerFrom(executable);
+            if (!gone && ++checks < UninstallChecks)
+                return;
+            timer.Dispose();
+            if (!gone)
+                return;
+            if (ready.Remove(executable))
+                SaveState();
+            RemoveTabs(executable);
+        };
+        timer.Start();
     }
 
     void ShowTabs(string executable)
@@ -772,7 +799,7 @@ internal sealed unsafe class TabManager : IDisposable
             textHeights.Remove(key);
 
         idleSeconds = groups.Sum(group => group.Tabs.Count) == 0 ? idleSeconds + 1 : 0;
-        if (idleSeconds >= IdleSecondsBeforeExit)
+        if (idleSeconds >= IdleSecondsBeforeExit || extensionWatch.Gone(CommandPipe.HasListeners))
             UiThread.Quit();
     }
 

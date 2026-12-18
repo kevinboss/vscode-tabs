@@ -13,3 +13,17 @@ export function sendCommand(pipe: string, command: string, unavailable?: () => v
   });
   socket.end(`${command}\n`);
 }
+
+/** Sends one command and settles once the connection has closed, for a caller whose process may end right after. */
+export function deliverCommand(pipe: string, command: string): Promise<void> {
+  return new Promise((resolve) => {
+    const socket = net.connect(pipe);
+    socket.on('error', () => {
+      resolve();
+    });
+    socket.on('close', () => {
+      resolve();
+    });
+    socket.end(`${command}\n`);
+  });
+}

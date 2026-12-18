@@ -3,17 +3,29 @@ import * as vscode from 'vscode';
 import { startHelper } from './helper';
 import { PipeListener } from './pipe/listener';
 import { claimLine, parseRequest, pipeName, promptLine, readyLine } from './pipe/protocol';
-import { sendCommand } from './pipe/send';
+import { deliverCommand, sendCommand } from './pipe/send';
 import { affectsSettings, settingsReady } from './settings/apply';
 import { applySettingsCommand, promptForSettings } from './settings/prompt';
 import { currentThemeLine, themeSettings } from './theme/current';
+import { uninstalledOnDisk } from './window/removal';
 import { currentFolderLine, currentTitleLine, ownsWindow, willPrompt } from './window/state';
+
+const removal: { report?: () => Promise<void> } = {};
 
 export function activate(context: vscode.ExtensionContext): void {
   if (process.platform !== 'win32') {
     return;
   }
   const pipe = pipeName(os.userInfo().username);
+  // Deactivation alone cannot tell an uninstall from a reload. An uninstall restarts the extension host, where the extension is still listed, but VS Code has already marked its folder as removed.
+  removal.report = async (): Promise<void> => {
+    if (
+      vscode.extensions.getExtension(context.extension.id) === undefined ||
+      uninstalledOnDisk(context.extensionPath, context.extension.id)
+    ) {
+      await deliverCommand(pipe, 'uninstalled');
+    }
+  };
   const reported = { prompt: false, ready: settingsReady() };
 
   const listener: PipeListener = new PipeListener(pipe, {
@@ -82,6 +94,9 @@ export function activate(context: vscode.ExtensionContext): void {
 
   context.subscriptions.push(
     { dispose: () => { listener.stop(); } },
+    vscode.extensions.onDidChange(() => {
+      void removal.report?.();
+    }),
     vscode.commands.registerCommand('vscodeTabs.nextTab', () => {
       switchTab('next', 'workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup');
     }),
@@ -117,4 +132,8 @@ export function activate(context: vscode.ExtensionContext): void {
   if (reported.ready) {
     startHelper(context);
   }
+}
+
+export function deactivate(): Promise<void> | undefined {
+  return removal.report?.();
 }

@@ -71,18 +71,18 @@ internal static class CommandPipe
         using (var reader = new StreamReader(server, leaveOpen: true))
         {
             var line = await reader.ReadLineAsync().ConfigureAwait(false) ?? "";
-            if (line != "listen")
-            {
-                ui.Post(_ => Run(line, manager), null);
-                return;
-            }
-
             var executable = PInvoke.GetNamedPipeClientProcessId(
                 server.SafePipeHandle,
                 out var processId
             )
                 ? Win.ProcessPathOf(processId)
                 : null;
+            if (line != "listen")
+            {
+                ui.Post(_ => Run(line, executable, manager), null);
+                return;
+            }
+
             var listener = new Listener(
                 Channel.CreateUnbounded<string>(
                     new UnboundedChannelOptions { SingleReader = true }
@@ -175,6 +175,13 @@ internal static class CommandPipe
         request.TrySetResult();
     }
 
+    public static bool HasListeners => !Listeners.IsEmpty;
+
+    public static bool HasListenerFrom(string executable) =>
+        Listeners.Values.Any(listener =>
+            string.Equals(listener.Executable, executable, StringComparison.OrdinalIgnoreCase)
+        );
+
     public static async Task<bool> RequestNewWindow(string folder, string? executable)
     {
         if (Listeners.IsEmpty)
@@ -225,7 +232,7 @@ internal static class CommandPipe
         }
     }
 
-    static void Run(string line, TabManager manager)
+    static void Run(string line, string? executable, TabManager manager)
     {
         switch (line)
         {
@@ -240,6 +247,9 @@ internal static class CommandPipe
                 break;
             case "theme":
                 manager.ThemeChanged();
+                break;
+            case "uninstalled" when executable is not null:
+                manager.Uninstalled(executable);
                 break;
         }
     }

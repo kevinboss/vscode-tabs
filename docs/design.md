@@ -9,7 +9,25 @@ mutex) watches all top-level `Chrome_WidgetWin_1` windows owned by `Code.exe`
 through `SetWinEventHook`, attaches a borderless layered child `TabStrip` to the
 active window with `SetParent`, and exits after 10 seconds with no tracked
 windows.
+It also leaves when the extension is removed. See [Leaving with the extension](#leaving-with-the-extension).
 A group only holds windows of one `Code.exe`, so a user install, a system install and a portable copy each get their own groups.
+
+## Leaving with the extension
+
+`deactivate()` checks `.obsolete` in the extensions folder to detect an uninstall.
+When every copy of the extension is listed there, `deactivate()` sends `uninstalled` and waits until the command is delivered.
+`deactivate()` also runs on every reload.
+VS Code applies an uninstall by restarting the extension host, and the old host still lists the extension while it deactivates.
+VS Code records the removed folders in `.obsolete` before that restart.
+An update lists only the old version's folder, so an update does not count.
+
+On `uninstalled`, the helper restores the frames and taskbar buttons of that installation's windows once none of them is connected any more.
+A window that only disabled the extension for its workspace sends the command too, and the other windows keep their tabs.
+
+As a fallback, the helper exits once the extension has been disconnected from every window for 15 seconds.
+That also covers disabling the extension.
+A reloading window reconnects within that time.
+A helper that no extension ever reached keeps running.
 
 ## Native AOT instead of WinForms
 
