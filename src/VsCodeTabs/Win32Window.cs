@@ -11,6 +11,7 @@ namespace VsCodeTabs;
 internal abstract unsafe class Win32Window : IDisposable
 {
     const string ClassName = "VsCodeTabs.Window";
+    static readonly HCURSOR Arrow = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW);
     static bool registered;
 
     readonly WINDOW_EX_STYLE exStyle;
@@ -90,8 +91,16 @@ internal abstract unsafe class Win32Window : IDisposable
 
     protected virtual void OnHandleCreated() { }
 
-    protected virtual LRESULT WndProc(uint message, WPARAM wParam, LPARAM lParam) =>
-        PInvoke.DefWindowProc(handle, message, wParam, lParam);
+    protected virtual LRESULT WndProc(uint message, WPARAM wParam, LPARAM lParam)
+    {
+        // DefWindowProc asks the parent first, and a VS Code window that has not drawn its page yet sets no cursor at all.
+        if (message == PInvoke.WM_SETCURSOR && (lParam.Value & 0xFFFF) == PInvoke.HTCLIENT)
+        {
+            PInvoke.SetCursor(Arrow);
+            return (LRESULT)1;
+        }
+        return PInvoke.DefWindowProc(handle, message, wParam, lParam);
+    }
 
     void CreateHandle()
     {
@@ -143,7 +152,7 @@ internal abstract unsafe class Win32Window : IDisposable
                 style = WNDCLASS_STYLES.CS_DBLCLKS,
                 lpfnWndProc = &Dispatch,
                 hInstance = PInvoke.GetModuleHandle((PCWSTR)null),
-                hCursor = PInvoke.LoadCursor(default, PInvoke.IDC_ARROW),
+                hCursor = Arrow,
                 lpszClassName = className,
             };
             if (PInvoke.RegisterClassEx(windowClass) == 0)

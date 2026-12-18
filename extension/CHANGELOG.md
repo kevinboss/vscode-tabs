@@ -7,6 +7,7 @@ project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+- The mouse pointer no longer disappears over the tab bar of a newly opened tab.
 - After an update, the new version takes over the tab bar when a window reloads, instead of only after VS Code restarts.
 
 ## [0.20.0] - 2026-12-16

@@ -58,6 +58,10 @@ tabs receive `WS_EX_TOOLWINDOW`, are removed from the taskbar through
 disabled briefly during switches, opens, and closes so windows swap in place
 instead of animating from off-screen.
 
+## The strip sets its own cursor
+
+The strip handles `WM_SETCURSOR` itself, because if it passes the message on, a VS Code window that has not drawn its page yet sets no cursor at all.
+
 ## Named pipe per user
 
 The extension and helper communicate over `\\.\pipe\vscode-tabs-<username>` (`PipeOptions.CurrentUserOnly`).
