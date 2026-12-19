@@ -2,8 +2,8 @@
 
 ## Prerequisites
 
-Install the [.NET 10 SDK](https://dotnet.microsoft.com/download)
-and [Node.js](https://nodejs.org/) with npm.
+Install the [.NET 11 SDK](https://dotnet.microsoft.com/download) and [Node.js](https://nodejs.org/) with npm.
+`global.json` pins the .NET SDK version.
 The helper is published with Native AOT, which needs Windows and the
 [Visual Studio](https://visualstudio.microsoft.com/downloads/) "Desktop development with C++" workload.
 `dotnet build` also works on Linux, because `VsCodeTabs.csproj` sets `EnableWindowsTargeting`, but packaging the extension does not.

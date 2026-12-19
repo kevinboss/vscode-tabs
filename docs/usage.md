@@ -3,7 +3,7 @@
 ## Requirements
 
 - Windows x64 (Windows 10 or Windows 11).
-- VS Code 1.90.0 or later.
+- VS Code 1.123.0 or later.
 
 The bundled `vscode-tabs.exe` is a native executable and does not require a
 .NET runtime. You can install the extension from the
