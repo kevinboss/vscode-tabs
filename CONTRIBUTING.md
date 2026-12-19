@@ -59,7 +59,7 @@ dotnet test --project tests/VsCodeTabs.Tests
 They cover the title parser, theme hints, the saved state, process lookup and
 the title bar probe. The probe tests run against captured title bars in
 `tests/VsCodeTabs.Tests/Fixtures`. `global.json` switches `dotnet test` to
-Microsoft.Testing.Platform, which xUnit v3 needs on the .NET 10 SDK.
+Microsoft.Testing.Platform, which xUnit v3 needs since the .NET 10 SDK.
 
 To test a custom build of the helper without repackaging, point the
 `vscodeTabs.executable` setting at your compiled `vscode-tabs.exe`.
@@ -114,7 +114,7 @@ helper restores all stashed windows and exits.
   `src/extension.ts` wires together `pipe/`, `window/`, `theme/`, `settings/` and `helper.ts`.
   `pipe/` holds the protocol and connections to the helper, and `helper.ts` starts the helper.
   Only the modules that call VS Code import `vscode`.
-- `src/VsCodeTabs/`: the Windows helper (.NET 10, Native AOT) that groups VS Code windows into tabs and draws the tab strip.
+- `src/VsCodeTabs/`: the Windows helper (.NET 11, Native AOT) that groups VS Code windows into tabs and draws the tab strip.
   [docs/design.md](docs/design.md) explains its design decisions.
 - `tests/VsCodeTabs.Tests/`: the helper's unit tests, with captured title bars as fixtures.
 - `docs/`: [usage](docs/usage.md) and [design decisions](docs/design.md).
