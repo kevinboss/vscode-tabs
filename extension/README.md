@@ -1,7 +1,7 @@
 <h1 align="center">Window Tabs</h1>
 
 <p align="center">
-  Group VS Code windows into tabs in the title bar on Windows.
+  Group VS Code windows into macOS-style tabs in the title bar on Windows.
 </p>
 
 <p align="center">
@@ -9,7 +9,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue.svg" alt="License: GPL-3.0"></a>
 </p>
 
-Window Tabs groups open VS Code windows into tabs in the title bar, keeping one window visible per group while parking the rest off-screen and off the taskbar.
+Window Tabs groups and merges open VS Code windows into tabs in the title bar, keeping one window visible per group while parking the rest off-screen and off the taskbar.
 The extension prepares the title bar and starts a bundled helper (`vscode-tabs.exe`) that tracks the windows and draws the tab strip.
 It runs on Windows x64 only.
 

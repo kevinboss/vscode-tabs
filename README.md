@@ -5,7 +5,7 @@
 <h1 align="center">Visual Studio Code Window Tabs</h1>
 
 <p align="center">
-  Group VS Code windows into tabs in the title bar on Windows.
+  Group VS Code windows into macOS-style tabs in the title bar on Windows.
 </p>
 
 <p align="center">
@@ -19,10 +19,8 @@
 > This project is developed largely by AI agents, directed by a human who sets the goals and makes the decisions.
 > The code is tested and its results are checked, but not every line is reviewed by a human.
 
-Visual Studio Code Window Tabs groups open VS Code windows into tabs in the title bar on Windows
-x64, keeping one window visible per group while parking the rest off-screen and
-off the taskbar. The extension prepares the title bar and starts a bundled
-helper (`vscode-tabs.exe`) that tracks the windows and draws the tab strip.
+Visual Studio Code Window Tabs groups and merges open VS Code windows into tabs in the title bar on Windows x64, keeping one window visible per group while parking the rest off-screen and off the taskbar.
+The extension prepares the title bar and starts a bundled helper (`vscode-tabs.exe`) that tracks the windows and draws the tab strip.
 
 ![Four VS Code windows as tabs in one title bar, switched by clicking the tabs and with Ctrl+Tab and Ctrl+Shift+Tab](docs/media/switching.gif)
 

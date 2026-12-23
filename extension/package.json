@@ -1,7 +1,7 @@
 {
   "name": "vscode-tabs",
   "displayName": "Window Tabs",
-  "description": "Groups VS Code windows into tabs in the title bar.",
+  "description": "Groups VS Code windows into macOS-style tabs in the title bar on Windows.",
   "version": "0.22.0",
   "publisher": "kevinboss",
   "license": "GPL-3.0-or-later",
@@ -18,7 +18,12 @@
     "tabs",
     "windows",
     "title bar",
+    "titlebar",
     "window management",
+    "window tabs",
+    "tab bar",
+    "macos",
+    "merge windows",
     "workspaces"
   ],
   "icon": "icon.png",
